@@ -16,7 +16,6 @@ import type {
   MajikIDMetadata,
   ISODateTime,
   MajikIDSignature,
-  MajikIDMetadata,
   MajikUserRef,
   MajikIDSettings,
   SHA3_512Hash,
