@@ -127,7 +127,7 @@ function requiredSafeText(
   maxLength: number,
 ): string {
   const result = requiredString(value, path, maxLength);
-  if (/[\\u0000-\\u001f\\u007f]/.test(result)) {
+  if (/[\u0000-\u001f\u007f]/.test(result)) {
     throw new TypeError(path + " must not contain control characters");
   }
   return result;
@@ -136,7 +136,7 @@ function requiredSafeText(
 function requiredTimestamp(value: unknown, path: string): string {
   const result = requiredSafeText(value, path, 64);
   if (
-    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(result) ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(result) ||
     Number.isNaN(Date.parse(result))
   ) {
     throw new TypeError(path + " must be a valid ISO 8601 timestamp");
@@ -402,12 +402,8 @@ export function compactSignatureToCBOR(
     ),
     ...(signatureRecord.contentType !== undefined
       ? {
-          contentType: requiredString(
-            requiredSafeText(
-              signatureRecord.contentType,
-              "signature.contentType",
-              MAX_MUID_CONTENT_TYPE_CHARS,
-            ),
+          contentType: requiredSafeText(
+            signatureRecord.contentType,
             "signature.contentType",
             MAX_MUID_CONTENT_TYPE_CHARS,
           ),
@@ -416,29 +412,28 @@ export function compactSignatureToCBOR(
     timestamp: requiredTimestamp(signatureRecord.timestamp, "signature.timestamp"),
     edSignature: bytesFromBase64(
       signatureRecord.edSignature,
-      "signatureRecord.edSignature",
+      "signature.edSignature",
       MUID_ED25519_SIGNATURE_BYTES,
     ),
     mlDsaSignature: bytesFromBase64(
       signatureRecord.mlDsaSignature,
-      "signatureRecord.mlDsaSignature",
+      "signature.mlDsaSignature",
       MUID_ML_DSA_87_SIGNATURE_BYTES,
     ),
     ...(signatureRecord.allowlistHash !== undefined
       ? {
           allowlistHash: bytesFromBase64(
             signatureRecord.allowlistHash,
-            "signatureRecord.allowlistHash",
+            "signature.allowlistHash",
             MUID_SHA256_BYTES,
           ),
         }
       : {}),
     ...(signatureRecord.validUntil !== undefined
       ? {
-          validUntil: requiredString(
+          validUntil: requiredTimestamp(
             signatureRecord.validUntil,
-            "signatureRecord.validUntil",
-            64,
+            "signature.validUntil",
           ),
         }
       : {}),
@@ -446,7 +441,7 @@ export function compactSignatureToCBOR(
       ? {
           versionChainHash: bytesFromBase64(
             signatureRecord.versionChainHash,
-            "signatureRecord.versionChainHash",
+            "signature.versionChainHash",
             MUID_SHA256_BYTES,
           ),
         }
@@ -455,7 +450,7 @@ export function compactSignatureToCBOR(
       ? {
           sessionContextHash: bytesFromBase64(
             signatureRecord.sessionContextHash,
-            "signatureRecord.sessionContextHash",
+            "signature.sessionContextHash",
             MUID_SHA256_BYTES,
           ),
         }
@@ -552,6 +547,11 @@ function envelopePayloadToCBOR(
 
   const hasSingle = typeof payload.mlKemCipherText === "string";
   const hasGroup = Array.isArray(payload.keys);
+  if (hasSingle === hasGroup) {
+    throw new TypeError(
+      "private_info.payload must be either single-recipient or group payload",
+    );
+  }
   if (hasSingle) {
     assertOnlyKeys(payload, "private_info.payload", [
       "iv", "ciphertext", "mlKemCipherText",
@@ -630,23 +630,18 @@ function envelopePayloadFromCBOR(
   const obj = asRecord(input, "private_info.payload");
   const hasSingle = obj.mlKemCipherText !== undefined;
   const hasGroup = obj.keys !== undefined;
-  if (hasSingle) {
-    assertOnlyKeys(obj, "private_info.payload", ["iv", "ciphertext", "mlKemCipherText"]);
-  } else if (hasGroup) {
-    assertOnlyKeys(obj, "private_info.payload", ["iv", "ciphertext", "keys"]);
-  }
   if (hasSingle === hasGroup) {
     throw new TypeError(
       "private_info.payload must be either single-recipient or group payload",
     );
   }
-  if (hasSingle) {
-    assertOnlyKeys(obj, "private_info.payload", [
-      "iv", "ciphertext", "mlKemCipherText",
-    ]);
-  } else {
-    assertOnlyKeys(obj, "private_info.payload", ["iv", "ciphertext", "keys"]);
-  }
+  assertOnlyKeys(
+    obj,
+    "private_info.payload",
+    hasSingle
+      ? ["iv", "ciphertext", "mlKemCipherText"]
+      : ["iv", "ciphertext", "keys"],
+  );
 
   const iv = base64FromCBOR(
     obj.iv,
