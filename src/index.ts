@@ -22,3 +22,10 @@ export { DiditWebhookMapperImpl, diditMapper } from "./core/didit/webhook.js";
 
 // ──  Main SDK ───────────────────────────────────────────────
 export * from "./majik-universal-id.js";
+
+// ── MUID v1 binary protocol ─────────────────────────────────────────────────
+export * from "./core/muid/constants.js";
+export type * from "./core/muid/types.js";
+export * from "./core/muid/cbor.js";
+export * from "./core/muid/cbor-wire.js";
+export * from "./majik-universal-id-muid.js";

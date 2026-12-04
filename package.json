@@ -57,13 +57,14 @@
   "dependencies": {
     "@majikah/majik-envelope": "^0.3.0",
     "@majikah/majik-key": "^1.1.0",
-    "@majikah/majik-signature": "^1.2.0",
+    "@majikah/majik-signature": "^1.6.0",
     "@noble/hashes": "^2.3.0",
-    "@thezelijah/majik-user": "^1.1.0"
+    "@thezelijah/majik-user": "^1.1.0",
+    "cbor-x": "^1.6.9"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "vitest": "^5.0.5",
-    "typescript": "^5.9.3"
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   }
 }
