@@ -47,7 +47,7 @@ export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeJSON, "plaintext">;
 /**
  * Logical JSON form of the MUID payload before conversion to CBOR-native byte strings.
  */
-export interface MajikUniversalIDMUIDDocumentJSON {
+export interface MajikUniversalIDMUIDCanonicalJSON {
   version: 1;
   id: string;
   signing_key: MUIDSigningKeyJSON;

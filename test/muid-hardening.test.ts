@@ -13,16 +13,20 @@ import {
   MajikUniversalIDMUID,
   SignatureAlgorithm,
   decodeMUIDCBOR,
-  type MajikUniversalIDMUIDDocumentJSON,
+  type MajikUniversalIDMUIDCanonicalJSON,
 } from "../src/index.js";
-import { computeIDHash, bytesToBase64, objectToBase64 } from "../src/core/utils.js";
+import {
+  computeIDHash,
+  bytesToBase64,
+  objectToBase64,
+} from "../src/core/utils.js";
 import { getTestKey } from "./helpers/crypto.js";
 
 function b64(length: number, fill: number): string {
   return bytesToBase64(new Uint8Array(length).fill(fill));
 }
 
-function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
+function makeDocument(): MajikUniversalIDMUIDCanonicalJSON {
   const x25519Raw = new Uint8Array(32).fill(0x22);
   const fingerprint = bytesToBase64(sha256(x25519Raw));
   return {
@@ -92,7 +96,8 @@ describe("MUID parser and untrusted-input hardening", () => {
     deeplyNested[deeplyNested.length - 1] = 0x00;
     expect(() => decodeMUIDCBOR(deeplyNested)).toThrow(/nesting depth/i);
 
-    const artifact = MajikUniversalIDMUID.fromDocument(makeDocument()).toBytes();
+    const artifact =
+      MajikUniversalIDMUID.fromDocument(makeDocument()).toBytes();
     const payload = artifact.subarray(MUID_HEADER_LENGTH);
     const trailing = new Uint8Array(payload.length + 1);
     trailing.set(payload);
@@ -102,7 +107,9 @@ describe("MUID parser and untrusted-input hardening", () => {
 
   it("reads only a selected byte view and rejects invalid UTF-8 CBOR text", () => {
     // CBOR text string, length one, followed by an invalid UTF-8 byte.
-    expect(() => decodeMUIDCBOR(new Uint8Array([0x61, 0xff]))).toThrow(/UTF-8/i);
+    expect(() => decodeMUIDCBOR(new Uint8Array([0x61, 0xff]))).toThrow(
+      /UTF-8/i,
+    );
 
     const artifact = MajikUniversalIDMUID.fromDocument(makeDocument()).toCBOR();
     const backing = new Uint8Array(artifact.length + 12);
@@ -140,21 +147,22 @@ describe("MUID parser and untrusted-input hardening", () => {
         throw new Error("getter must never run");
       },
     });
-    expect(() =>
-      MajikUniversalIDMUID.fromDocument(accessorDocument),
-    ).toThrow(/data property/i);
+    expect(() => MajikUniversalIDMUID.fromDocument(accessorDocument)).toThrow(
+      /data property/i,
+    );
 
     const injectedContentType = makeDocument();
-    injectedContentType.signature.contentType = "application/pdf\r\nX-Injected: yes";
+    injectedContentType.signature.contentType =
+      "application/pdf\r\nX-Injected: yes";
     expect(() =>
       MajikUniversalIDMUID.fromDocument(injectedContentType),
     ).toThrow(/control characters/i);
 
     const invalidTimestamp = makeDocument();
     invalidTimestamp.signature.timestamp = "not-a-timestamp";
-    expect(() =>
-      MajikUniversalIDMUID.fromDocument(invalidTimestamp),
-    ).toThrow(/ISO 8601/i);
+    expect(() => MajikUniversalIDMUID.fromDocument(invalidTimestamp)).toThrow(
+      /ISO 8601/i,
+    );
   });
 
   it("rejects malformed Base64 and invalid fixed-size key/signature collections", () => {
@@ -192,11 +200,14 @@ describe("MUID parser and untrusted-input hardening", () => {
     oversized.private_info!.payload = {
       iv: b64(12, 1),
       ciphertext: b64(32, 2),
-      keys: Array.from({ length: MAX_MUID_ENVELOPE_RECIPIENTS + 1 }, (_, i) => ({
-        fingerprint: b64(32, i),
-        mlKemCipherText: b64(1088, 3),
-        encryptedAesKey: b64(32, 4),
-      })),
+      keys: Array.from(
+        { length: MAX_MUID_ENVELOPE_RECIPIENTS + 1 },
+        (_, i) => ({
+          fingerprint: b64(32, i),
+          mlKemCipherText: b64(1088, 3),
+          encryptedAesKey: b64(32, 4),
+        }),
+      ),
     };
     expect(() => MajikUniversalIDMUID.fromDocument(oversized)).toThrow(
       /between 1 and 128 recipients/i,
@@ -333,9 +344,9 @@ describe("MajikUniversalID JSON ingress hardening and legacy compatibility", () 
   it("rejects cyclic, accessor-backed and prototype-polluting object inputs", async () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
-    await expect(
-      MajikUniversalID.fromJSON(cyclic as any),
-    ).rejects.toThrow(/cyclic/i);
+    await expect(MajikUniversalID.fromJSON(cyclic as any)).rejects.toThrow(
+      /cyclic/i,
+    );
 
     const getterInput = {} as Record<string, unknown>;
     Object.defineProperty(getterInput, "id", {
@@ -344,16 +355,16 @@ describe("MajikUniversalID JSON ingress hardening and legacy compatibility", () 
         throw new Error("getter must never run");
       },
     });
-    await expect(
-      MajikUniversalID.fromJSON(getterInput as any),
-    ).rejects.toThrow(/data property/i);
+    await expect(MajikUniversalID.fromJSON(getterInput as any)).rejects.toThrow(
+      /data property/i,
+    );
 
     const polluted = JSON.parse(
       '{"__proto__":{"polluted":true},"id":"legacy"}',
     );
-    await expect(
-      MajikUniversalID.fromJSON(polluted as any),
-    ).rejects.toThrow(/forbidden property/i);
+    await expect(MajikUniversalID.fromJSON(polluted as any)).rejects.toThrow(
+      /forbidden property/i,
+    );
     expect(({} as any).polluted).toBeUndefined();
   });
 });

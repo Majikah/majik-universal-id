@@ -7,7 +7,7 @@ import {
   MUID_MAGIC,
   MUID_MAGIC_LENGTH,
   decodeMUIDCBOR,
-  type MajikUniversalIDMUIDDocumentJSON,
+  type MajikUniversalIDMUIDCanonicalJSON,
 } from "../src/index.js";
 import { bytesToBase64 } from "../src/core/utils.js";
 
@@ -15,7 +15,7 @@ function b64(length: number, fill: number): string {
   return bytesToBase64(new Uint8Array(length).fill(fill));
 }
 
-function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
+function makeDocument(): MajikUniversalIDMUIDCanonicalJSON {
   const x25519Raw = new Uint8Array(32).fill(0x22);
   const fingerprint = bytesToBase64(sha256(x25519Raw));
   return {
@@ -56,7 +56,7 @@ function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
   };
 }
 
-function makeGroupDocument(): MajikUniversalIDMUIDDocumentJSON {
+function makeGroupDocument(): MajikUniversalIDMUIDCanonicalJSON {
   const document = makeDocument();
   const recipientA = b64(32, 0xc1);
   const recipientB = b64(32, 0xc2);
@@ -116,9 +116,11 @@ describe("MUID v1 protocol foundation", () => {
     const payload = decodeMUIDCBOR(artifact.toCBOR()) as Record<string, any>;
 
     expect(payload.signing_key.fingerprint).toBeInstanceOf(Uint8Array);
-    expect(payload.signing_key.keys.every(
-      (entry: any) => entry.publicKey instanceof Uint8Array,
-    )).toBe(true);
+    expect(
+      payload.signing_key.keys.every(
+        (entry: any) => entry.publicKey instanceof Uint8Array,
+      ),
+    ).toBe(true);
 
     expect(payload.signature.signerId).toBeInstanceOf(Uint8Array);
     expect(payload.signature.contentHash).toBeInstanceOf(Uint8Array);
@@ -128,7 +130,9 @@ describe("MUID v1 protocol foundation", () => {
     expect(payload.private_info.fingerprint).toBeInstanceOf(Uint8Array);
     expect(payload.private_info.payload.iv).toBeInstanceOf(Uint8Array);
     expect(payload.private_info.payload.ciphertext).toBeInstanceOf(Uint8Array);
-    expect(payload.private_info.payload.mlKemCipherText).toBeInstanceOf(Uint8Array);
+    expect(payload.private_info.payload.mlKemCipherText).toBeInstanceOf(
+      Uint8Array,
+    );
   });
 
   it("supports group-recipient MajikEnvelope payloads", async () => {
@@ -143,7 +147,9 @@ describe("MUID v1 protocol foundation", () => {
     }
 
     const restored = await MajikUniversalIDMUID.from(artifact.toBytes());
-    expect(restored.toJSON().private_info).toEqual(artifact.toJSON().private_info);
+    expect(restored.toJSON().private_info).toEqual(
+      artifact.toJSON().private_info,
+    );
   });
 
   it("never serializes MajikEnvelope plaintext", () => {
@@ -190,19 +196,25 @@ describe("MUID v1 protocol foundation", () => {
   it("rejects duplicate, missing-core and incorrectly sized known keys", () => {
     const duplicate = makeDocument();
     duplicate.signing_key.keys.push(duplicate.signing_key.keys[0]);
-    expect(() => MajikUniversalIDMUID.fromDocument(duplicate)).toThrow(/Duplicate/);
+    expect(() => MajikUniversalIDMUID.fromDocument(duplicate)).toThrow(
+      /Duplicate/,
+    );
 
     const missingCore = makeDocument();
     missingCore.signing_key.keys = missingCore.signing_key.keys.filter(
       (entry) => entry.id !== "pq:ml-kem-768",
     );
-    expect(() => MajikUniversalIDMUID.fromDocument(missingCore)).toThrow(/Missing required/);
+    expect(() => MajikUniversalIDMUID.fromDocument(missingCore)).toThrow(
+      /Missing required/,
+    );
 
     const wrongSize = makeDocument();
     wrongSize.signing_key.keys.find(
       (entry) => entry.id === "classic:ed25519",
     )!.publicKey = b64(31, 0x33);
-    expect(() => MajikUniversalIDMUID.fromDocument(wrongSize)).toThrow(/must be 32 bytes/);
+    expect(() => MajikUniversalIDMUID.fromDocument(wrongSize)).toThrow(
+      /must be 32 bytes/,
+    );
   });
 
   it("rejects malformed framing, unsupported versions, flags and trailing bytes", async () => {
@@ -215,16 +227,24 @@ describe("MUID v1 protocol foundation", () => {
 
     const badVersion = Uint8Array.from(bytes);
     badVersion[MUID_MAGIC_LENGTH] = 2;
-    await expect(MajikUniversalIDMUID.from(badVersion)).rejects.toThrow(/Unsupported MUID container version/);
+    await expect(MajikUniversalIDMUID.from(badVersion)).rejects.toThrow(
+      /Unsupported MUID container version/,
+    );
 
     const badFlags = Uint8Array.from(bytes);
     badFlags[MUID_MAGIC_LENGTH + 1] = 1;
-    await expect(MajikUniversalIDMUID.from(badFlags)).rejects.toThrow(/reserved header byte/);
+    await expect(MajikUniversalIDMUID.from(badFlags)).rejects.toThrow(
+      /reserved header byte/,
+    );
 
     const trailing = new Uint8Array(bytes.byteLength + 1);
     trailing.set(bytes);
-    await expect(MajikUniversalIDMUID.from(trailing)).rejects.toThrow(/length mismatch/);
-    await expect(MajikUniversalIDMUID.from(bytes.subarray(0, 7))).rejects.toThrow(/shorter than/);
+    await expect(MajikUniversalIDMUID.from(trailing)).rejects.toThrow(
+      /length mismatch/,
+    );
+    await expect(
+      MajikUniversalIDMUID.from(bytes.subarray(0, 7)),
+    ).rejects.toThrow(/shorter than/);
   });
 
   it("rejects invalid envelope cryptographic byte lengths", () => {
@@ -234,6 +254,8 @@ describe("MUID v1 protocol foundation", () => {
       ciphertext: b64(32, 0x02),
       mlKemCipherText: b64(1088, 0x03),
     };
-    expect(() => MajikUniversalIDMUID.fromDocument(document)).toThrow(/iv must be 12 bytes/);
+    expect(() => MajikUniversalIDMUID.fromDocument(document)).toThrow(
+      /iv must be 12 bytes/,
+    );
   });
 });
