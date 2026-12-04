@@ -75,7 +75,13 @@ import {
 // CONSTANTS
 // ─────────────────────────────────────────────
 
+/**
+ * Current schema version written into newly created identity records.
+ */
 export const SCHEMA_VERSION = "1.3.0" as const;
+/**
+ * Semantic version of the Majik Universal ID SDK.
+ */
 export const MAJIK_UNIVERSAL_ID_VERSION = "1.0.0" as const;
 
 /** Days a verified identity is locked from mutation after verification */
@@ -85,6 +91,9 @@ export const VERIFICATION_LOCK_DAYS = 30;
 // UUID v7
 // ─────────────────────────────────────────────
 
+/**
+ * Generate a time-ordered UUID version 7 identifier.
+ */
 export function uuidv7(): string {
   const nowMs = Date.now();
   const timeHigh = Math.floor(nowMs / 0x100000000);
@@ -122,6 +131,9 @@ export function uuidv7(): string {
 // HASHING
 // ─────────────────────────────────────────────
 
+/**
+ * Compute a SHA3-512 digest of a UTF-8 string and return lowercase hexadecimal.
+ */
 export function computeSHA3_512(input: string): SHA3_512Hash {
   const bytes = sha3_512(new TextEncoder().encode(input));
   return Array.from(bytes)
@@ -129,6 +141,9 @@ export function computeSHA3_512(input: string): SHA3_512Hash {
     .join("");
 }
 
+/**
+ * Compute a SHA3-512 digest of raw bytes and return lowercase hexadecimal.
+ */
 export function computeSHA3_512Bytes(input: Uint8Array): SHA3_512Hash {
   const bytes = sha3_512(input);
   return Array.from(bytes)
@@ -136,6 +151,9 @@ export function computeSHA3_512Bytes(input: Uint8Array): SHA3_512Hash {
     .join("");
 }
 
+/**
+ * The four core public-key values committed by the legacy v1 identity hash.
+ */
 export interface IDHashKeyMaterial {
   x25519_public_key: Base64;
   ed_public_key: Base64;
@@ -468,12 +486,18 @@ export function verifyIDHash(record: MajikID): boolean {
 // VERIFICATION AGE HELPERS
 // ─────────────────────────────────────────────
 
+/**
+ * Determine whether the configured post-verification revocation lock is still active.
+ */
 export function isVerificationLocked(verified_at: ISODateTime): boolean {
   const diffDays =
     (Date.now() - new Date(verified_at).getTime()) / (1000 * 60 * 60 * 24);
   return diffDays < VERIFICATION_LOCK_DAYS;
 }
 
+/**
+ * Return the number of days remaining in the post-verification revocation lock.
+ */
 export function verificationLockDaysRemaining(
   verified_at: ISODateTime,
 ): number {
@@ -486,6 +510,9 @@ export function verificationLockDaysRemaining(
 // BASE64
 // ─────────────────────────────────────────────
 
+/**
+ * Encode raw bytes as standard Base64.
+ */
 export function bytesToBase64(bytes: Uint8Array): Base64 {
   let binary = "";
   for (let i = 0; i < bytes.length; i++)
@@ -493,6 +520,9 @@ export function bytesToBase64(bytes: Uint8Array): Base64 {
   return btoa(binary);
 }
 
+/**
+ * Decode standard Base64 into raw bytes.
+ */
 export function base64ToBytes(b64: Base64): Uint8Array {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
@@ -500,10 +530,16 @@ export function base64ToBytes(b64: Base64): Uint8Array {
   return bytes;
 }
 
+/**
+ * Serialize a JSON-compatible value as UTF-8 JSON and encode it as Base64.
+ */
 export function objectToBase64(obj: unknown): Base64 {
   return bytesToBase64(new TextEncoder().encode(JSON.stringify(obj)));
 }
 
+/**
+ * Decode Base64-encoded UTF-8 JSON into a typed value. The caller remains responsible for validating the decoded shape.
+ */
 export function base64ToObject<T>(b64: Base64): T {
   return JSON.parse(new TextDecoder().decode(base64ToBytes(b64))) as T;
 }
@@ -512,6 +548,9 @@ export function base64ToObject<T>(b64: Base64): T {
 // KEY BUNDLE HELPERS
 // ─────────────────────────────────────────────
 
+/**
+ * Project a MajikKey public bundle into the signer-key structure consumed by Majik Signature.
+ */
 export function bundleToSignerKeys(bundle: MajikKeyPublicBundle): {
   signerId: string;
   edPublicKey: Uint8Array;
@@ -665,6 +704,9 @@ const ALPHA3_TO_ALPHA2: Record<string, CountryCode> = {
   LTU: "LT",
 };
 
+/**
+ * Public normalize country code API.
+ */
 export function normalizeCountryCode(raw: string): CountryCode {
   if (!raw) return raw as CountryCode;
   if (raw.length === 2) return raw.toUpperCase() as CountryCode;
@@ -672,6 +714,9 @@ export function normalizeCountryCode(raw: string): CountryCode {
     raw.toUpperCase()) as CountryCode;
 }
 
+/**
+ * Public normalize gender API.
+ */
 export function normalizeGender(raw: string): Gender {
   const upper = (raw ?? "").toUpperCase().trim();
   if (upper === "F" || upper === "FEMALE") return Gender.FEMALE;
@@ -683,6 +728,9 @@ export function normalizeGender(raw: string): Gender {
   return Gender.OTHER;
 }
 
+/**
+ * Public normalize document type API.
+ */
 export function normalizeDocumentType(raw: string): DocumentType {
   const lower = (raw ?? "").toLowerCase();
   if (lower.includes("passport")) return DocumentType.PASSPORT;
@@ -722,14 +770,23 @@ export function normalizeToE164(phone: string): string {
 // DATE HELPERS
 // ─────────────────────────────────────────────
 
+/**
+ * Public now API.
+ */
 export function now(): ISODateTime {
   return new Date().toISOString();
 }
 
+/**
+ * Public unix to iso API.
+ */
 export function unixToISO(unix: number): ISODateTime {
   return new Date(unix * 1000).toISOString();
 }
 
+/**
+ * Public is valid yyyymmdd API.
+ */
 export function isValidYYYYMMDD(value: string): value is YYYYMMDD {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
@@ -738,6 +795,9 @@ export function isValidYYYYMMDD(value: string): value is YYYYMMDD {
 // ASSERTION HELPERS
 // ─────────────────────────────────────────────
 
+/**
+ * Assert that a required value is neither `null` nor `undefined`.
+ */
 export function assertDefined<T>(
   value: T | null | undefined,
   label: string,
@@ -750,6 +810,9 @@ export function assertDefined<T>(
   }
 }
 
+/**
+ * Assert that a value is a non-empty string.
+ */
 export function assertNonEmptyString(
   value: unknown,
   label: string,
@@ -762,6 +825,9 @@ export function assertNonEmptyString(
   }
 }
 
+/**
+ * Assert that a value is a Uint8Array.
+ */
 export function assertUint8Array(
   value: unknown,
   label: string,
@@ -777,6 +843,9 @@ export function assertUint8Array(
   }
 }
 
+/**
+ * Assert that the provided key object exposes the signing keys required by the identity.
+ */
 export function assertHasSigningKeys(key: {
   hasSigningKeys: boolean;
   fingerprint: string;
@@ -789,6 +858,9 @@ export function assertHasSigningKeys(key: {
   }
 }
 
+/**
+ * Assert that a Unix timestamp falls within the allowed freshness window.
+ */
 export function assertTimestampFresh(
   unixTimestamp: number,
   windowSeconds = 300,
@@ -961,11 +1033,17 @@ export interface SigningKeyMaterial {
   ml_dsa_public_key: Base64;
 }
 
+/**
+ * Compute the stable hash commitment for a public signing-key bundle.
+ */
 export function computeBundleHash(keys: SigningKeyMaterial): SHA3_512Hash {
   const canonical = [keys.ed_public_key, keys.ml_dsa_public_key].join(":");
   return computeSHA3_512(canonical);
 }
 
+/**
+ * Convert a MajikKey public bundle into canonical key material used by the generation ledger.
+ */
 export function bundleToSigningKeyMaterial(
   bundle: MajikKeyPublicBundle,
 ): SigningKeyMaterial {
@@ -975,6 +1053,9 @@ export function bundleToSigningKeyMaterial(
   };
 }
 
+/**
+ * Extract public signer-key material from a serialized Majik Signature record.
+ */
 export function signatureToSigningKeyMaterial(sig: {
   signerEdPublicKey: Base64;
   signerMlDsaPublicKey: Base64;
@@ -985,6 +1066,9 @@ export function signatureToSigningKeyMaterial(sig: {
   };
 }
 
+/**
+ * Validate and normalize an ISO 8601 date-time string.
+ */
 export function normalizeISODateTime(value: string): ISODateTime {
   const date = new Date(value);
 
