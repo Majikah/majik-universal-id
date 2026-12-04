@@ -115,6 +115,11 @@ function parseContainer(input: Uint8Array): Uint8Array {
   return input.slice(MUID_HEADER_LENGTH);
 }
 
+/**
+ * Represents a validated, domain-independent `.muid` binary artifact.
+ *
+ * This class handles container framing, CBOR conversion, and structural validation. It does not verify the owning identity's hash or hybrid attestation; use `MajikUniversalID.fromBundle()` when making an identity trust decision.
+ */
 export class MajikUniversalIDMUID {
   readonly #document: MajikUniversalIDMUIDDocumentJSON;
 
