@@ -21,6 +21,8 @@ import {
   MUID_ML_KEM_768_PUBLIC_KEY_BYTES,
   MUID_PAYLOAD_VERSION,
   MUID_SHA256_BYTES,
+  MAX_MUID_CONTENT_TYPE_CHARS,
+  MAX_MUID_IDENTITY_FIELD_CHARS,
   MUID_X25519_PUBLIC_KEY_BYTES,
 } from "./constants.js";
 import type {
@@ -66,9 +68,12 @@ function asRecord(value: unknown, path: string): Record<string, unknown> {
   ) {
     throw new TypeError(path + " must be a CBOR map/object");
   }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(path + " must be a plain CBOR map/object");
+  }
   return value as Record<string, unknown>;
 }
-
 
 function assertOnlyKeys(
   record: Record<string, unknown>,
@@ -116,13 +121,37 @@ function requiredVersionOne(value: unknown, path: string): void {
   if (value !== 1) throw new TypeError(path + " must be version 1");
 }
 
+function requiredSafeText(
+  value: unknown,
+  path: string,
+  maxLength: number,
+): string {
+  const result = requiredString(value, path, maxLength);
+  if (/[\\u0000-\\u001f\\u007f]/.test(result)) {
+    throw new TypeError(path + " must not contain control characters");
+  }
+  return result;
+}
+
+function requiredTimestamp(value: unknown, path: string): string {
+  const result = requiredSafeText(value, path, 64);
+  if (
+    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(result) ||
+    Number.isNaN(Date.parse(result))
+  ) {
+    throw new TypeError(path + " must be a valid ISO 8601 timestamp");
+  }
+  return result;
+}
+
 function requiredPositiveInteger(value: unknown, path: string): number {
   if (
     typeof value !== "number" ||
     !Number.isSafeInteger(value) ||
-    value < 1
+    value < 1 ||
+    value > 0xffffffff
   ) {
-    throw new TypeError(path + " must be a positive safe integer");
+    throw new TypeError(path + " must be a positive uint32 integer");
   }
   return value;
 }
@@ -225,8 +254,10 @@ function compareText(a: string, b: string): number {
 function publicKeyEntryToCBOR(
   entry: MUIDPublicKeyEntryJSON,
 ): MUIDPublicKeyEntryCBOR {
-  const id = requiredString(
-    entry.id,
+  const entryRecord = asRecord(entry, "signing_key.keys[]");
+  assertOnlyKeys(entryRecord, "signing_key.keys[]", ["id", "publicKey"]);
+  const id = requiredSafeText(
+    entryRecord.id,
     "signing_key.keys[].id",
     MAX_MUID_KEY_ID_CHARS,
   );
@@ -238,7 +269,7 @@ function publicKeyEntryToCBOR(
   }
 
   const publicKey = bytesFromBase64(
-    entry.publicKey,
+    entryRecord.publicKey,
     "signing_key.keys[].publicKey",
     KNOWN_PUBLIC_KEY_LENGTHS[id],
     undefined,
@@ -250,29 +281,33 @@ function publicKeyEntryToCBOR(
 export function signingKeyToCBOR(
   signingKey: MUIDSigningKeyJSON,
 ): MUIDSigningKeyCBOR {
-  requiredVersionOne(signingKey.version, "signing_key.version");
+  const signingKeyRecord = asRecord(signingKey, "signing_key");
+  assertOnlyKeys(signingKeyRecord, "signing_key", [
+    "version", "fingerprint", "keysVersion", "keys",
+  ]);
+  requiredVersionOne(signingKeyRecord.version, "signing_key.version");
 
   const fingerprint = bytesFromBase64(
-    signingKey.fingerprint,
+    signingKeyRecord.fingerprint,
     "signing_key.fingerprint",
     MUID_FINGERPRINT_BYTES,
   );
   const keysVersion = requiredPositiveInteger(
-    signingKey.keysVersion,
+    signingKeyRecord.keysVersion,
     "signing_key.keysVersion",
   );
 
   if (
-    !Array.isArray(signingKey.keys) ||
-    signingKey.keys.length === 0 ||
-    signingKey.keys.length > MAX_MUID_KEYS
+    !Array.isArray(signingKeyRecord.keys) ||
+    signingKeyRecord.keys.length === 0 ||
+    signingKeyRecord.keys.length > MAX_MUID_KEYS
   ) {
     throw new TypeError(
       "signing_key.keys must contain between 1 and " + MAX_MUID_KEYS + " entries",
     );
   }
 
-  const keys = signingKey.keys.map(publicKeyEntryToCBOR);
+  const keys = signingKeyRecord.keys.map(publicKeyEntryToCBOR);
   const seen = new Set<string>();
   for (const key of keys) {
     if (seen.has(key.id)) {
@@ -345,72 +380,82 @@ export function signingKeyFromCBOR(input: unknown): MUIDSigningKeyJSON {
 export function compactSignatureToCBOR(
   signature: MUIDCompactSignatureJSON,
 ): MUIDCompactSignatureCBOR {
-  requiredVersionOne(signature.v, "signature.v");
+  const signatureRecord = asRecord(signature, "signature");
+  assertOnlyKeys(signatureRecord, "signature", [
+    "v", "signerId", "contentHash", "contentType", "timestamp",
+    "edSignature", "mlDsaSignature", "allowlistHash", "validUntil",
+    "versionChainHash", "sessionContextHash",
+  ]);
+  requiredVersionOne(signatureRecord.v, "signature.v");
 
   return {
     v: 1,
     signerId: bytesFromBase64(
-      signature.signerId,
-      "signature.signerId",
+      signatureRecord.signerId,
+      "signatureRecord.signerId",
       MUID_FINGERPRINT_BYTES,
     ),
     contentHash: bytesFromBase64(
-      signature.contentHash,
-      "signature.contentHash",
+      signatureRecord.contentHash,
+      "signatureRecord.contentHash",
       MUID_SHA256_BYTES,
     ),
-    ...(signature.contentType !== undefined
+    ...(signatureRecord.contentType !== undefined
       ? {
           contentType: requiredString(
-            signature.contentType,
+            requiredSafeText(
+              signatureRecord.contentType,
+              "signature.contentType",
+              MAX_MUID_CONTENT_TYPE_CHARS,
+            ),
             "signature.contentType",
-            1024,
+            MAX_MUID_CONTENT_TYPE_CHARS,
           ),
         }
       : {}),
-    timestamp: requiredString(signature.timestamp, "signature.timestamp", 64),
+    timestamp: requiredTimestamp(signatureRecord.timestamp, "signature.timestamp"),
     edSignature: bytesFromBase64(
-      signature.edSignature,
-      "signature.edSignature",
+      signatureRecord.edSignature,
+      "signatureRecord.edSignature",
       MUID_ED25519_SIGNATURE_BYTES,
     ),
     mlDsaSignature: bytesFromBase64(
-      signature.mlDsaSignature,
-      "signature.mlDsaSignature",
+      signatureRecord.mlDsaSignature,
+      "signatureRecord.mlDsaSignature",
       MUID_ML_DSA_87_SIGNATURE_BYTES,
     ),
-    ...(signature.allowlistHash !== undefined
+    ...(signatureRecord.allowlistHash !== undefined
       ? {
           allowlistHash: bytesFromBase64(
-            signature.allowlistHash,
-            "signature.allowlistHash",
+            signatureRecord.allowlistHash,
+            "signatureRecord.allowlistHash",
             MUID_SHA256_BYTES,
           ),
         }
       : {}),
-    ...(signature.validUntil !== undefined
+    ...(signatureRecord.validUntil !== undefined
       ? {
           validUntil: requiredString(
-            signature.validUntil,
-            "signature.validUntil",
+            signatureRecord.validUntil,
+            "signatureRecord.validUntil",
             64,
           ),
         }
       : {}),
-    ...(signature.versionChainHash !== undefined
+    ...(signatureRecord.versionChainHash !== undefined
       ? {
           versionChainHash: bytesFromBase64(
-            signature.versionChainHash,
-            "signature.versionChainHash",
+            signatureRecord.versionChainHash,
+            "signatureRecord.versionChainHash",
             MUID_SHA256_BYTES,
           ),
         }
       : {}),
-    ...(signature.sessionContextHash !== undefined
+    ...(signatureRecord.sessionContextHash !== undefined
       ? {
           sessionContextHash: bytesFromBase64(
-            signature.sessionContextHash,
-            "signature.sessionContextHash",
+            signatureRecord.sessionContextHash,
+            "signatureRecord.sessionContextHash",
             MUID_SHA256_BYTES,
           ),
         }
@@ -441,7 +486,7 @@ export function compactSignatureFromCBOR(
       "signature.contentHash",
       MUID_SHA256_BYTES,
     ),
-    timestamp: requiredString(obj.timestamp, "signature.timestamp", 64),
+    timestamp: requiredTimestamp(obj.timestamp, "signature.timestamp"),
     edSignature: base64FromCBOR(
       obj.edSignature,
       "signature.edSignature",
@@ -454,8 +499,18 @@ export function compactSignatureFromCBOR(
     ),
   };
 
-  const contentType = optionalString(obj.contentType, "signature.contentType", 1024);
-  const validUntil = optionalString(obj.validUntil, "signature.validUntil", 64);
+  const contentType =
+    obj.contentType === undefined
+      ? undefined
+      : requiredSafeText(
+          obj.contentType,
+          "signature.contentType",
+          MAX_MUID_CONTENT_TYPE_CHARS,
+        );
+  const validUntil =
+    obj.validUntil === undefined
+      ? undefined
+      : requiredTimestamp(obj.validUntil, "signature.validUntil");
   if (contentType !== undefined) result.contentType = contentType;
   if (validUntil !== undefined) result.validUntil = validUntil;
 
@@ -482,7 +537,7 @@ export function compactSignatureFromCBOR(
 function envelopePayloadToCBOR(
   input: MajikEnvelopeJSON["payload"],
 ): MUIDEnvelopePayloadCBOR {
-  const payload = input as unknown as Record<string, unknown>;
+  const payload = asRecord(input, "private_info.payload");
   const iv = bytesFromBase64(
     payload.iv,
     "private_info.payload.iv",
@@ -497,13 +552,10 @@ function envelopePayloadToCBOR(
 
   const hasSingle = typeof payload.mlKemCipherText === "string";
   const hasGroup = Array.isArray(payload.keys);
-  if (hasSingle === hasGroup) {
-    throw new TypeError(
-      "private_info.payload must be either single-recipient or group payload",
-    );
-  }
-
   if (hasSingle) {
+    assertOnlyKeys(payload, "private_info.payload", [
+      "iv", "ciphertext", "mlKemCipherText",
+    ]);
     return {
       iv,
       ciphertext,
@@ -515,6 +567,9 @@ function envelopePayloadToCBOR(
     } satisfies MUIDEnvelopeSinglePayloadCBOR;
   }
 
+  assertOnlyKeys(payload, "private_info.payload", [
+    "iv", "ciphertext", "keys",
+  ]);
   const entries = payload.keys as unknown[];
   if (
     entries.length === 0 ||
@@ -580,6 +635,19 @@ function envelopePayloadFromCBOR(
   } else if (hasGroup) {
     assertOnlyKeys(obj, "private_info.payload", ["iv", "ciphertext", "keys"]);
   }
+  if (hasSingle === hasGroup) {
+    throw new TypeError(
+      "private_info.payload must be either single-recipient or group payload",
+    );
+  }
+  if (hasSingle) {
+    assertOnlyKeys(obj, "private_info.payload", [
+      "iv", "ciphertext", "mlKemCipherText",
+    ]);
+  } else {
+    assertOnlyKeys(obj, "private_info.payload", ["iv", "ciphertext", "keys"]);
+  }
+
   const iv = base64FromCBOR(
     obj.iv,
     "private_info.payload.iv",
@@ -656,18 +724,25 @@ function envelopePayloadFromCBOR(
 export function envelopeToCBOR(
   envelope: MUIDPrivateInfoJSON | MajikEnvelopeJSON,
 ): MUIDEnvelopeCBOR {
-  if (envelope.version !== 3) {
+  const envelopeRecord = asRecord(envelope, "private_info");
+  assertOnlyKeys(envelopeRecord, "private_info", [
+    "version", "fingerprint", "payload", "plaintext",
+  ]);
+  if (envelopeRecord.plaintext !== undefined && typeof envelopeRecord.plaintext !== "string") {
+    throw new TypeError("private_info.plaintext must be a string when present");
+  }
+  if (envelopeRecord.version !== 3) {
     throw new TypeError("private_info.version must be MajikEnvelope v3");
   }
 
   return {
     version: 3,
     fingerprint: bytesFromBase64(
-      envelope.fingerprint,
+      envelopeRecord.fingerprint,
       "private_info.fingerprint",
       MUID_FINGERPRINT_BYTES,
     ),
-    payload: envelopePayloadToCBOR(envelope.payload),
+    payload: envelopePayloadToCBOR(envelopeRecord.payload as MajikEnvelopeJSON["payload"]),
   };
 }
 
@@ -698,19 +773,32 @@ export function envelopeFromCBOR(input: unknown): MUIDPrivateInfoJSON {
 export function muidDocumentToCBOR(
   document: MajikUniversalIDMUIDDocumentJSON,
 ): MajikUniversalIDMUIDCBOR {
-  requiredVersionOne(document.version, "MUID payload version");
-  const id = requiredString(document.id, "id", 256);
-  const signing_key = signingKeyToCBOR(document.signing_key);
-  const signature = compactSignatureToCBOR(document.signature);
+  const documentRecord = asRecord(document, "MUID payload");
+  assertOnlyKeys(documentRecord, "MUID payload", [
+    "version", "id", "signing_key", "signature", "private_info",
+  ]);
+  requiredVersionOne(documentRecord.version, "MUID payload version");
+  const id = requiredSafeText(
+    documentRecord.id,
+    "id",
+    MAX_MUID_IDENTITY_FIELD_CHARS,
+  );
+  const signing_key = signingKeyToCBOR(documentRecord.signing_key as MUIDSigningKeyJSON);
+  const signature = compactSignatureToCBOR(documentRecord.signature as MUIDCompactSignatureJSON);
 
-  if (document.signature.signerId !== document.signing_key.fingerprint) {
+  const signatureRecord = documentRecord.signature as unknown as Record<string, unknown>;
+  const signingKeyRecord = documentRecord.signing_key as unknown as Record<string, unknown>;
+  if (signatureRecord.signerId !== signingKeyRecord.fingerprint) {
     throw new TypeError("signature.signerId must match signing_key.fingerprint");
   }
 
   let private_info: MUIDEnvelopeCBOR | undefined;
-  if (document.private_info !== undefined) {
-    private_info = envelopeToCBOR(document.private_info);
-    if (document.private_info.fingerprint !== document.signing_key.fingerprint) {
+  if (documentRecord.private_info !== undefined) {
+    private_info = envelopeToCBOR(documentRecord.private_info as MUIDPrivateInfoJSON);
+    if (
+      (documentRecord.private_info as Record<string, unknown>).fingerprint !==
+      signingKeyRecord.fingerprint
+    ) {
       throw new TypeError(
         "private_info.fingerprint must match signing_key.fingerprint",
       );
