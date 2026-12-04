@@ -194,5 +194,3 @@ export class MajikUniversalIDMUID {
     return MUID_MEDIA_TYPE;
   }
 }
-
-export type { MUIDFileLike };
