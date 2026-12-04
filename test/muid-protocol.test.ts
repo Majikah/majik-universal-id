@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { KeyId } from "@majikah/majik-key";
 import { describe, expect, it } from "vitest";
 import {
   MajikUniversalIDMUID,
@@ -162,19 +163,34 @@ describe("MUID v1 protocol foundation", () => {
     expect(payload.private_info.plaintext).toBeUndefined();
   });
 
-  it("preserves structurally valid future namespaced key identifiers", async () => {
+  it("uses registered Majik Key namespaces and exposes instance/static public-key extraction", async () => {
     const document = makeDocument();
+    const publicKey = new Uint8Array(800).fill(0xdd);
     document.signing_key.keys.push({
-      id: "pq:future-signature-1",
-      publicKey: b64(48, 0xdd),
+      id: KeyId.ML_KEM_512,
+      publicKey: bytesToBase64(publicKey),
     });
-    const artifact = MajikUniversalIDMUID.fromDocument(document);
-    const restored = await MajikUniversalIDMUID.from(artifact.toBytes());
 
-    expect(restored.toJSON().signing_key.keys).toContainEqual({
-      id: "pq:future-signature-1",
-      publicKey: b64(48, 0xdd),
+    const artifact = MajikUniversalIDMUID.fromDocument(document);
+    expect(artifact.getPublicKey(KeyId.ML_KEM_512)).toEqual(publicKey);
+    expect(artifact.getPublicKeys()).toContainEqual({
+      id: KeyId.ML_KEM_512,
+      publicKey,
     });
+
+    const bytes = artifact.toBytes();
+    expect(
+      await MajikUniversalIDMUID.getPublicKey(bytes, KeyId.ML_KEM_512),
+    ).toEqual(publicKey);
+    expect(
+      await MajikUniversalIDMUID.getPublicKeys(bytes),
+    ).toContainEqual({ id: KeyId.ML_KEM_512, publicKey });
+
+    const unknownNamespace = makeDocument();
+    (unknownNamespace.signing_key.keys[0] as any).id = "pq:future-signature-1";
+    expect(() => MajikUniversalIDMUID.fromDocument(unknownNamespace)).toThrow(
+      /registered.*KeyId namespace/i,
+    );
   });
 
   it("allows the private_info field to be absent", () => {

@@ -165,20 +165,22 @@ describe("MUID parser and untrusted-input hardening", () => {
     );
   });
 
-  it("rejects malformed Base64 and invalid fixed-size key/signature collections", () => {
+  it("rejects malformed Base64, unknown Majik Key namespaces and oversized key sets", () => {
     const malformed = makeDocument();
     malformed.signing_key.keys[0]!.publicKey = "A".repeat(44);
     expect(() => MajikUniversalIDMUID.fromDocument(malformed)).toThrow();
 
+    const unknownNamespace = makeDocument();
+    (unknownNamespace.signing_key.keys[0] as any).id = "pq:future-key";
+    expect(() => MajikUniversalIDMUID.fromDocument(unknownNamespace)).toThrow(
+      /registered.*KeyId namespace/i,
+    );
+
     const tooManyKeys = makeDocument();
-    tooManyKeys.signing_key.keys = [
-      ...tooManyKeys.signing_key.keys,
-      { id: "pq:future-key", publicKey: b64(32, 0xcc) },
-      ...Array.from({ length: 60 }, (_, i) => ({
-        id: "future:key-" + i,
-        publicKey: b64(32, i),
-      })),
-    ];
+    tooManyKeys.signing_key.keys = Array.from({ length: 65 }, (_, index) => ({
+      id: "pq:ml-kem-512",
+      publicKey: b64(32, index),
+    })) as any;
     expect(() => MajikUniversalIDMUID.fromDocument(tooManyKeys)).toThrow(
       /between 1 and 64/i,
     );
