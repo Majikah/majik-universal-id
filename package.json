@@ -59,7 +59,8 @@
     "@majikah/majik-key": "^1.1.0",
     "@majikah/majik-signature": "^1.2.0",
     "@noble/hashes": "^2.3.0",
-    "@thezelijah/majik-user": "^1.1.0"
+    "@thezelijah/majik-user": "^1.1.0",
+    "cbor-x": "^1.6.8"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
