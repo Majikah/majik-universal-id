@@ -116,9 +116,15 @@ function parseContainer(input: Uint8Array): Uint8Array {
 }
 
 /**
- * Represents a validated, domain-independent `.muid` binary artifact.
+ * Represents a validated, domain-independent .muid binary artifact.
  *
- * This class handles container framing, CBOR conversion, and structural validation. It does not verify the owning identity's hash or hybrid attestation; use `MajikUniversalID.fromBundle()` when making an identity trust decision.
+ * This class handles the fixed container header, CBOR encoding, payload shape,
+ * and parser limits. It is deliberately independent of the account/domain
+ * model and cannot establish whether the identity attestation is trusted.
+ *
+ * @remarks
+ * Use MajikUniversalID.fromBundle() to combine this artifact with its compact
+ * database projection and verify the identity hash and hybrid attestation.
  */
 export class MajikUniversalIDMUID {
   readonly #document: MajikUniversalIDMUIDDocumentJSON;
@@ -127,14 +133,34 @@ export class MajikUniversalIDMUID {
     this.#document = muidDocumentFromCBOR(muidDocumentToCBOR(document));
   }
 
-  /** Build a validated .muid artifact from its logical JSON document. */
+    /**
+   * Create a MUID artifact from its logical JSON document.
+   *
+   * The input is normalized through the JSON-to-CBOR and CBOR-to-JSON
+   * adapters so that the retained representation passes the same structural
+   * rules as a decoded artifact.
+   *
+   * @param document - Logical MUID document with namespaced keys, compact
+   *   identity signature, and optional encrypted private envelope.
+   * @returns A validated MUID artifact.
+   * @throws {TypeError} If the document contains unsupported or malformed fields.
+   */
   static fromDocument(
     document: MajikUniversalIDMUIDDocumentJSON,
   ): MajikUniversalIDMUID {
     return new MajikUniversalIDMUID(document);
   }
 
-  /** Parse and validate a complete .muid file or binary buffer. */
+    /**
+   * Parse a complete .muid file or binary buffer.
+   *
+   * Validates the fixed header, declared payload length, CBOR structure, and
+   * all document-level wire constraints.
+   *
+   * @param input - Blob/File, Uint8Array, or ArrayBuffer containing the full artifact.
+   * @returns The structurally validated MUID artifact.
+   * @throws {TypeError} If framing, size limits, CBOR, or document fields are invalid.
+   */
   static async from(input: MUIDFileLike): Promise<MajikUniversalIDMUID> {
     const bytes = await readAll(input);
     const payload = parseContainer(bytes);
@@ -143,12 +169,27 @@ export class MajikUniversalIDMUID {
     );
   }
 
-  /** True when the input begins with the four-byte MUID magic prefix. */
+    /**
+   * Check whether an input begins with the MUID magic prefix.
+   *
+   * This is intentionally a lightweight prefix test; it does not read or
+   * validate the complete container.
+   *
+   * @param input - File-like input to inspect.
+   * @returns True when the MUID magic bytes are present.
+   */
   static async isMUID(input: MUIDFileLike): Promise<boolean> {
     return hasMagic(await readPrefix(input, MUID_MAGIC_LENGTH));
   }
 
-  /** Return the container version when the MUID magic prefix is present. */
+    /**
+   * Read the container version byte after confirming the MUID magic prefix.
+   *
+   * This is a header-only inspection, not full container validation.
+   *
+   * @param input - File-like input to inspect.
+   * @returns Container version, or null if the magic prefix is absent or incomplete.
+   */
   static async getVersion(input: MUIDFileLike): Promise<number | null> {
     const prefix = await readPrefix(input, MUID_MAGIC_LENGTH + 1);
     if (!hasMagic(prefix) || prefix.byteLength < MUID_MAGIC_LENGTH + 1) {
@@ -157,17 +198,29 @@ export class MajikUniversalIDMUID {
     return prefix[MUID_MAGIC_LENGTH];
   }
 
-  /** Return a defensive JSON-compatible copy of the logical document. */
+    /**
+   * Return a detached JSON-compatible copy of the logical document.
+   *
+   * @returns The logical document with binary fields represented as Base64 strings.
+   */
   toJSON(): MajikUniversalIDMUIDDocumentJSON {
     return JSON.parse(JSON.stringify(this.#document)) as MajikUniversalIDMUIDDocumentJSON;
   }
 
-  /** Return the CBOR payload without the outer .muid container header. */
+    /**
+   * Encode and return the CBOR payload without the outer container header.
+   *
+   * @returns A new Uint8Array containing exactly one CBOR root data item.
+   */
   toCBOR(): Uint8Array {
     return encodeMUIDCBOR(muidDocumentToCBOR(this.#document));
   }
 
-  /** Return the complete framed .muid binary container. */
+    /**
+   * Encode the complete .muid artifact, including its fixed header.
+   *
+   * @returns A new Uint8Array containing the MUID header followed by the CBOR payload.
+   */
   toBytes(): Uint8Array {
     const payload = this.toCBOR();
     const output = new Uint8Array(MUID_HEADER_LENGTH + payload.byteLength);
@@ -181,7 +234,11 @@ export class MajikUniversalIDMUID {
     return output;
   }
 
-  /** Return a Blob with the registered MUID media type. */
+    /**
+   * Wrap the complete artifact bytes in a Blob using the registered MUID media type.
+   *
+   * @returns A Blob containing the complete .muid binary container.
+   */
   toBlob(): Blob {
     const bytes = this.toBytes();
     const buffer = bytes.buffer.slice(
@@ -191,10 +248,12 @@ export class MajikUniversalIDMUID {
     return new Blob([buffer], { type: MUID_MEDIA_TYPE });
   }
 
+  /** Return the canonical file extension for MUID artifacts. */
   static get fileExtension(): typeof MUID_FILE_EXTENSION {
     return MUID_FILE_EXTENSION;
   }
 
+  /** Return the registered media type for MUID artifacts. */
   static get mediaType(): typeof MUID_MEDIA_TYPE {
     return MUID_MEDIA_TYPE;
   }
