@@ -3179,7 +3179,7 @@ export class MajikUniversalID {
       );
     } catch (error) {
       throw new MajikUniversalIDDeserializationError(
-        "signature.serialized_envelope is malformed.",
+        "Failed to parse signature.serialized_envelope: value is malformed.",
         error,
       );
     }

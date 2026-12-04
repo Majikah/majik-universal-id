@@ -238,6 +238,22 @@ function preflightCBOR(bytes: Uint8Array): void {
     // All other semantic tags remain forbidden in MUID v1.
     if (major === 6) {
       const tag = argument;
+
+      // cbor-x uses tag 64 for Uint8Array values. Require the tagged value
+      // to be a CBOR byte string, not an arbitrary nested object.
+      if (tag === 64) {
+        if (offset >= bytes.byteLength || (bytes[offset] >>> 5) !== 2) {
+          throw new TypeError(
+            "MUID CBOR tag 64 must wrap a byte string",
+          );
+        }
+        readItem(depth + 1);
+        return;
+      }
+
+      // cbor-x uses tag 259 for object maps and tag 105 plus implementation-
+      // defined ranges for record structures. These bounded tags are retained
+      // for compatibility with existing MUID artifacts.
       if (
         tag !== 105 &&
         tag !== 259 &&
