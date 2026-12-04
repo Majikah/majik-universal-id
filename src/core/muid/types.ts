@@ -3,14 +3,25 @@
  * These are independent of the MajikUniversalID domain class.
  */
 import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import type { KeyId } from "@majikah/majik-key";
 
 /**
  * One namespaced public-key entry in the JSON representation of a MUID document.
  */
 export interface MUIDPublicKeyEntryJSON {
-  id: string;
+  id: KeyId;
   /** Base64-encoded raw public key. */
   publicKey: string;
+}
+
+/**
+ * Detached public key returned by the MUID inspection APIs.
+ *
+ * The key material is raw bytes, matching Majik Key's getPublicKey() API.
+ */
+export interface MUIDPublicKey {
+  readonly id: KeyId;
+  readonly publicKey: Uint8Array;
 }
 
 /**
@@ -61,7 +72,7 @@ export interface MajikUniversalIDMUIDCanonicalJSON {
  * Namespaced public-key entry using raw CBOR byte-string key material.
  */
 export interface MUIDPublicKeyEntryCBOR {
-  id: string;
+  id: KeyId;
   /** Raw key material, encoded as a CBOR byte string. */
   publicKey: Uint8Array;
 }

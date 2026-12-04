@@ -21,12 +21,13 @@ import {
   muidDocumentFromCBOR,
   muidDocumentToCBOR,
 } from "./core/muid/cbor-wire.js";
-import type { KeyId } from "@majikah/majik-key";
-import { base64ToBytes } from "./core/utils.js";
 import type {
   MajikUniversalIDMUIDCanonicalJSON,
   MUIDFileLike,
+  MUIDPublicKey,
 } from "./core/muid/types.js";
+import type { KeyId } from "@majikah/majik-key";
+import { base64ToBytes } from "./core/utils.js";
 
 function hasMagic(bytes: Uint8Array): boolean {
   if (bytes.byteLength < MUID_MAGIC_LENGTH) return false;
@@ -200,29 +201,68 @@ export class MajikUniversalIDMUID {
     return prefix[MUID_MAGIC_LENGTH];
   }
 
-  /** Return detached raw public keys carried by this MUID artifact. */
-  getPublicKeys(): Array<{ id: KeyId; publicKey: Uint8Array }> {
+  /**
+   * Return a detached list of every namespaced public key in this artifact.
+   *
+   * Each key is returned as raw bytes, matching Majik Key's public-key API.
+   * Mutating the returned objects or byte arrays cannot change this artifact.
+   *
+   * @returns All public keys recorded by the artifact.
+   */
+  getPublicKeys(): MUIDPublicKey[] {
     return this.#document.signing_key.keys.map((entry) => ({
-      id: entry.id as KeyId,
+      id: entry.id,
       publicKey: base64ToBytes(entry.publicKey),
     }));
   }
 
-  /** Retrieve one detached raw public key by MajikKey namespace. */
+  /**
+   * Resolve a public key from this artifact by its Majik Key namespace.
+   *
+   * @param namespace - Registered Majik Key identifier, such as KeyId.X25519.
+   * @returns A detached raw public key, or undefined when the namespace is absent.
+   */
   getPublicKey(namespace: KeyId): Uint8Array | undefined {
-    const entry = this.#document.signing_key.keys.find((candidate) => candidate.id === namespace);
+    const entry = this.#document.signing_key.keys.find(
+      (candidate) => candidate.id === namespace,
+    );
     return entry ? base64ToBytes(entry.publicKey) : undefined;
   }
 
-  /** Extract namespaced public keys from a MUID file; this does not authenticate its identity. */
-  static async getPublicKeys(input: MUIDFileLike): Promise<Array<{ id: KeyId; publicKey: Uint8Array }>> {
-    return (await MajikUniversalIDMUID.from(input)).getPublicKeys();
+  /**
+   * Parse a complete MUID artifact and return its namespaced public keys.
+   *
+   * This performs structural validation only. It does not verify the identity
+   * hash or hybrid attestation; use MajikUniversalID.fromBundle() before
+   * trusting the identity represented by the artifact.
+   *
+   * @param input - Complete MUID file or binary buffer.
+   * @returns All public keys recorded by the artifact.
+   * @throws {TypeError} If the container or key set is malformed.
+   */
+  static async getPublicKeys(input: MUIDFileLike): Promise<MUIDPublicKey[]> {
+    const artifact = await MajikUniversalIDMUID.from(input);
+    return artifact.getPublicKeys();
   }
 
-  /** Extract one public key from a MUID file; this does not authenticate its identity. */
-  static async getPublicKey(input: MUIDFileLike, namespace: KeyId): Promise<Uint8Array | undefined> {
-    return (await MajikUniversalIDMUID.from(input)).getPublicKey(namespace);
+  /**
+   * Parse a complete MUID artifact and resolve one public key by namespace.
+   *
+   * This performs structural validation only; it is not an identity trust decision.
+   *
+   * @param input - Complete MUID file or binary buffer.
+   * @param namespace - Registered Majik Key identifier to resolve.
+   * @returns A detached raw public key, or undefined when the namespace is absent.
+   * @throws {TypeError} If the container or key set is malformed.
+   */
+  static async getPublicKey(
+    input: MUIDFileLike,
+    namespace: KeyId,
+  ): Promise<Uint8Array | undefined> {
+    const artifact = await MajikUniversalIDMUID.from(input);
+    return artifact.getPublicKey(namespace);
   }
+
 
   /**
    * Return a detached JSON-compatible copy of the logical document.

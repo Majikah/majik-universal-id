@@ -40,7 +40,7 @@ import type {
   SignOptions,
   ExpectedSigner,
 } from "@majikah/majik-signature";
-import { getAlgorithm, KeyId, type KeyId as MajikKeyId, type MajikKey } from "@majikah/majik-key";
+import { KeyId, getAlgorithm, type MajikKey } from "@majikah/majik-key";
 import { base64ToUint8Array, type MajikUser } from "@thezelijah/majik-user";
 import { MajikEnvelope } from "@majikah/majik-envelope";
 import type { MajikEnvelopeJSON, MajikRecipient, MajikIdentity } from "@majikah/majik-envelope";
@@ -78,7 +78,7 @@ import type {
   RotationAuthorizedVia,
   RotationReason,
 } from "./core/schema.js";
-import type { MUIDCompactSignatureJSON, MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "./core/muid/types.js";
+import type { MUIDCompactSignatureJSON, MUIDFileLike, MUIDPrivateInfoJSON, MUIDPublicKey, MUIDPublicKeyEntryJSON, MUIDSigningKeyJSON } from "./core/muid/types.js";
 import { envelopeToCBOR, signingKeyToCBOR } from "./core/muid/cbor-wire.js";
 import {
   MAX_MUID_IDENTITY_FIELD_CHARS,
@@ -91,6 +91,7 @@ import {
   MUID_SHA256_BYTES,
   MUID_X25519_PUBLIC_KEY_BYTES,
   MUID_KEY_SET_VERSION,
+  MAX_MUID_PUBLIC_KEY_BYTES,
 } from "./core/muid/constants.js";
 import {
   assertSafeJSONInput,
@@ -286,6 +287,218 @@ export class MajikUniversalID {
     };
   }
 
+  /**
+   * Return all public keys committed to by this identity.
+   *
+   * Identity v2 returns the complete namespaced key set. Legacy v1 records
+   * expose their four core keys through the compatibility projection.
+   *
+   * @returns Detached public-key entries containing raw key bytes.
+   */
+  getPublicKeys(): MUIDPublicKey[] {
+    return this._getCanonicalSigningKeySet().keys.map((entry) => ({
+      id: entry.id,
+      publicKey: base64ToBytes(entry.publicKey),
+    }));
+  }
+
+  /**
+   * Resolve a public key committed to by this identity.
+   *
+   * @param namespace - Registered Majik Key identifier, such as KeyId.ED25519.
+   * @returns A detached raw public key, or undefined when the namespace is absent.
+   */
+  getPublicKey(namespace: KeyId): Uint8Array | undefined {
+    const entry = this._getCanonicalSigningKeySet().keys.find(
+      (candidate) => candidate.id === namespace,
+    );
+    return entry ? base64ToBytes(entry.publicKey) : undefined;
+  }
+
+  /**
+   * Extract public keys from a MUID artifact without authenticating its identity.
+   *
+   * Use fromBundle() to reconstruct and verify the complete identity before
+   * treating the extracted values as trusted identity keys.
+   *
+   * @param input - Complete MUID file or binary buffer.
+   * @returns Detached raw public-key entries.
+   */
+  static async getPublicKeys(input: MUIDFileLike): Promise<MUIDPublicKey[]> {
+    return MajikUniversalIDMUID.getPublicKeys(input);
+  }
+
+  /**
+   * Extract one public key from a MUID artifact without authenticating its identity.
+   *
+   * @param input - Complete MUID file or binary buffer.
+   * @param namespace - Registered Majik Key identifier to resolve.
+   * @returns Detached raw key bytes, or undefined when absent.
+   */
+  static async getPublicKey(
+    input: MUIDFileLike,
+    namespace: KeyId,
+  ): Promise<Uint8Array | undefined> {
+    return MajikUniversalIDMUID.getPublicKey(input, namespace);
+  }
+
+
+
+  /**
+   * Add a public key to the identity's signed namespaced key set.
+   *
+   * The currently bound MajikKey must be unlocked and match this identity.
+   * When publicKey is omitted, the method reads the namespace's public key
+   * from that MajikKey. Otherwise, pass raw public-key bytes from the external
+   * key source. Only stored, implemented Majik Key algorithms can be added.
+   *
+   * The SDK increments keysVersion, recomputes the v2 identity commitment,
+   * signs it with the current bound key, and verifies the new hybrid
+   * attestation before committing any in-memory changes. Legacy v1 records
+   * are upgraded to the v2 identity profile by this operation.
+   *
+   * @param namespace - Registered Majik Key identifier for the new public key.
+   * @param key - The currently bound, unlocked MajikKey used to authorize the change.
+   * @param publicKey - Optional raw public-key bytes; defaults to key.getPublicKey(namespace).
+   * @returns This identity after the updated key set and attestation are committed.
+   * @throws {MajikUniversalIDKeyError} If the signer or proposed key is invalid.
+   * @throws {MajikUniversalIDImmutableError} If this identity is not mutable.
+   * @throws {MajikUniversalIDSigningError} If signing or attestation verification fails.
+   */
+  async addPublicKey(
+    namespace: KeyId,
+    key: MajikKey,
+    publicKey?: Uint8Array,
+  ): Promise<this> {
+    this._assertNotRestricted();
+    this._assertMutable("signing_key_set");
+    this._assertPublicKeyMutationKey(key);
+
+    const encodedPublicKey = this._encodeManagedPublicKey(
+      key,
+      namespace,
+      publicKey,
+    );
+    const current = this._getCanonicalSigningKeySet();
+    const existing = current.keys.find((entry) => entry.id === namespace);
+
+    if (existing) {
+      throw new MajikUniversalIDKeyError(
+        `Public key namespace "${namespace}" already exists; use updatePublicKey() to replace it.`,
+      );
+    }
+
+    await this._applyPublicKeySetMutation(key, current, [
+      ...current.keys,
+      { id: namespace, publicKey: encodedPublicKey },
+    ]);
+    return this;
+  }
+
+  /**
+   * Remove a non-core public key from the identity's signed key set.
+   *
+   * The current bound MajikKey must be unlocked and signs the updated identity
+   * commitment. This removes the key only from the MUID identity; it does not
+   * erase key material from the MajikKey account itself.
+   *
+   * The four core keys are immutable within an identity and can only be
+   * replaced through the key-rotation workflow.
+   *
+   * @param namespace - Registered Majik Key identifier to remove.
+   * @param key - The currently bound, unlocked MajikKey used to authorize the change.
+   * @returns This identity after the updated key set and attestation are committed.
+   * @throws {MajikUniversalIDKeyError} If the signer is invalid or a core key is requested.
+   * @throws {MajikUniversalIDImmutableError} If this identity is not mutable.
+   * @throws {MajikUniversalIDSigningError} If signing or attestation verification fails.
+   */
+  async removePublicKey(
+    namespace: KeyId,
+    key: MajikKey,
+  ): Promise<this> {
+    this._assertNotRestricted();
+    this._assertMutable("signing_key_set");
+    this._assertPublicKeyMutationKey(key);
+
+    if (!Object.values(KeyId).includes(namespace)) {
+      throw new MajikUniversalIDKeyError(
+        `Unknown Majik Key public-key namespace "${namespace}".`,
+      );
+    }
+
+    if (MajikUniversalID._isCorePublicKey(namespace)) {
+      throw new MajikUniversalIDKeyError(
+        `Core public key "${namespace}" cannot be removed; use rotateKey() to replace the identity's bound key.`,
+      );
+    }
+
+    const current = this._getCanonicalSigningKeySet();
+    if (!current.keys.some((entry) => entry.id === namespace)) {
+      throw new MajikUniversalIDKeyError(
+        `Public key namespace "${namespace}" is not present.`,
+      );
+    }
+
+    const nextKeys = current.keys.filter((entry) => entry.id !== namespace);
+    await this._applyPublicKeySetMutation(key, current, nextKeys);
+    return this;
+  }
+
+  /**
+   * Replace the raw public-key bytes for an existing non-core namespace.
+   *
+   * The currently bound MajikKey must be unlocked and match this identity.
+   * When publicKey is omitted, the method reads the replacement from that
+   * MajikKey; otherwise it uses the supplied raw bytes.
+   *
+   * @param namespace - Existing registered Majik Key identifier to update.
+   * @param key - The currently bound, unlocked MajikKey used to authorize the change.
+   * @param publicKey - Optional replacement bytes; defaults to key.getPublicKey(namespace).
+   * @returns This identity after the updated key set and attestation are committed.
+   * @throws {MajikUniversalIDKeyError} If the signer is invalid, the entry is absent, or a core key is requested.
+   * @throws {MajikUniversalIDImmutableError} If this identity is not mutable.
+   * @throws {MajikUniversalIDSigningError} If signing or attestation verification fails.
+   */
+  async updatePublicKey(
+    namespace: KeyId,
+    key: MajikKey,
+    publicKey?: Uint8Array,
+  ): Promise<this> {
+    this._assertNotRestricted();
+    this._assertMutable("signing_key_set");
+    this._assertPublicKeyMutationKey(key);
+
+    if (MajikUniversalID._isCorePublicKey(namespace)) {
+      throw new MajikUniversalIDKeyError(
+        `Core public key "${namespace}" cannot be updated independently; use rotateKey() to replace the identity's bound key.`,
+      );
+    }
+
+    const encodedPublicKey = this._encodeManagedPublicKey(
+      key,
+      namespace,
+      publicKey,
+    );
+    const current = this._getCanonicalSigningKeySet();
+    const index = current.keys.findIndex((entry) => entry.id === namespace);
+    if (index < 0) {
+      throw new MajikUniversalIDKeyError(
+        `Public key namespace "${namespace}" is not present; use addPublicKey() first.`,
+      );
+    }
+    if (current.keys[index]!.publicKey === encodedPublicKey) return this;
+
+    const nextKeys = current.keys.map((entry) =>
+      entry.id === namespace
+        ? { id: namespace, publicKey: encodedPublicKey }
+        : { ...entry },
+    );
+    await this._applyPublicKeySetMutation(key, current, nextKeys);
+    return this;
+  }
+
+
+
     /**
    * Verify the hybrid identity attestation for an identity v2 record.
    *
@@ -299,101 +512,6 @@ export class MajikUniversalID {
     if (this.#identity_version !== 2) return false;
     return MajikUniversalID._verifyIdentityAttestation(this.toJSON());
   }
- 
-  /** Return detached raw public keys registered in this identity. */
-  getPublicKeys(): Array<{ id: MajikKeyId; publicKey: Uint8Array }> {
-    const entries = this.#signing_key_set?.keys ?? [
-      { id: KeyId.X25519, publicKey: this.#signing_key.x25519_public_key },
-      { id: KeyId.ED25519, publicKey: this.#signing_key.ed_public_key },
-      { id: KeyId.ML_KEM_768, publicKey: this.#signing_key.ml_kem_public_key },
-      { id: KeyId.ML_DSA_87, publicKey: this.#signing_key.ml_dsa_public_key },
-    ];
-    return entries.map((entry) => ({
-      id: entry.id as MajikKeyId,
-      publicKey: base64ToBytes(entry.publicKey),
-    }));
-  }
-
-  /** Retrieve one detached raw public key by MajikKey namespace. */
-  getPublicKey(namespace: MajikKeyId): Uint8Array | undefined {
-    const entry = this.#signing_key_set?.keys.find((candidate) => candidate.id === namespace);
-    if (entry) return base64ToBytes(entry.publicKey);
-    const legacy: Partial<Record<MajikKeyId, Base64>> = {
-      [KeyId.X25519]: this.#signing_key.x25519_public_key,
-      [KeyId.ED25519]: this.#signing_key.ed_public_key,
-      [KeyId.ML_KEM_768]: this.#signing_key.ml_kem_public_key,
-      [KeyId.ML_DSA_87]: this.#signing_key.ml_dsa_public_key,
-    };
-    const encoded = legacy[namespace];
-    return encoded ? base64ToBytes(encoded) : undefined;
-  }
-
-  /** Read public keys from a MUID artifact without authenticating its identity. */
-  static async getPublicKeys(input: import("./core/muid/types.js").MUIDFileLike): Promise<Array<{ id: MajikKeyId; publicKey: Uint8Array }>> {
-    return MajikUniversalIDMUID.getPublicKeys(input);
-  }
-
-  /** Read one public key from a MUID artifact without authenticating its identity. */
-  static async getPublicKey(input: import("./core/muid/types.js").MUIDFileLike, namespace: MajikKeyId): Promise<Uint8Array | undefined> {
-    return MajikUniversalIDMUID.getPublicKey(input, namespace);
-  }
-
-  /** Add a public key from the same unlocked MajikKey and re-attest the identity. */
-  async addPublicKey(namespace: MajikKeyId, key: MajikKey): Promise<this> {
-    return this._mutatePublicKey("add", namespace, key);
-  }
-
-  /** Update an optional public key from the same unlocked MajikKey and re-attest. */
-  async updatePublicKey(namespace: MajikKeyId, key: MajikKey): Promise<this> {
-    return this._mutatePublicKey("update", namespace, key);
-  }
-
-  /** Remove an optional public key and re-attest; core identity keys are immutable. */
-  async removePublicKey(namespace: MajikKeyId, key: MajikKey): Promise<this> {
-    return this._mutatePublicKey("remove", namespace, key);
-  }
-
-  private async _mutatePublicKey(operation: "add" | "update" | "remove", namespace: MajikKeyId, key: MajikKey): Promise<this> {
-    if (this.#identity_version !== 2 || !this.#signing_key_set) throw new MajikUniversalIDKeyError("Namespaced public-key management requires a MUID v2 identity.");
-    if (!this.isMutable) throw new MajikUniversalIDImmutableError("A verified identity cannot change its public-key set.");
-    if (!key || key.isLocked) throw new MajikUniversalIDKeyError("An unlocked MajikKey is required to mutate public keys.");
-    if (key.fingerprint !== this.#signing_key_set.fingerprint || key.fingerprint !== this.#signing_key.fingerprint) throw new MajikUniversalIDKeyError("The supplied MajikKey does not match this identity fingerprint.");
-    assertHasSigningKeys(key);
-    const core: MajikKeyId[] = [KeyId.X25519, KeyId.ED25519, KeyId.ML_KEM_768, KeyId.ML_DSA_87];
-    for (const id of core) {
-      const current = this.#signing_key_set.keys.find((entry) => entry.id === id);
-      if (!current || current.publicKey !== bytesToBase64(key.getPublicKey(id))) throw new MajikUniversalIDKeyError("The supplied MajikKey core keys do not match this identity.");
-    }
-    const algorithm = getAlgorithm(namespace);
-    if (!algorithm || algorithm.kind === "derived") throw new MajikUniversalIDKeyError("Only registered stored MajikKey namespaces can be managed.");
-    const index = this.#signing_key_set.keys.findIndex((entry) => entry.id === namespace);
-    if (operation === "add" && index !== -1) throw new MajikUniversalIDKeyError("Public key already exists: " + namespace);
-    if (operation !== "add" && index === -1) throw new MajikUniversalIDKeyError("Public key is not present: " + namespace);
-    if (operation !== "add" && core.includes(namespace)) throw new MajikUniversalIDKeyError("Core identity keys cannot be updated or removed independently.");
-    const keys = this.#signing_key_set.keys.map((entry) => ({ ...entry }));
-    if (operation === "remove") keys.splice(index, 1);
-    else {
-      const entry = { id: namespace, publicKey: bytesToBase64(key.getPublicKey(namespace)) };
-      if (operation === "add") keys.push(entry);
-      else keys[index] = entry;
-    }
-    const candidate: MUIDSigningKeyJSON = { ...this.#signing_key_set, keys };
-    const normalized = signingKeyToCBOR(candidate);
-    candidate.keys = normalized.keys.map((entry) => ({ id: entry.id, publicKey: bytesToBase64(entry.publicKey) }));
-    const timestamp = now();
-    const hash = computeMUIDIdentityHashV2(this.#id, this.#user_id, this.#timestamp, candidate, this.#metadata.private.envelope);
-    const canonical = JSON.stringify({ id: this.#id, user_id: this.#user_id, timestamp: this.#timestamp, hash });
-    const signed = await MajikSignature.sign(canonical, key, { contentType: "application/majikid", timestamp });
-    const signature = MajikUniversalID._buildIDSignature(signed.toJSON(), ["id", "user_id", "timestamp", "hash"]);
-    const next = { ...this.toJSON(), signing_key_set: candidate, hash, signature };
-    if (!MajikUniversalID._verifyIdentityAttestation(next)) throw new MajikUniversalIDIntegrityError("Updated public-key set failed attestation verification.");
-    this.#signing_key_set = candidate;
-    this.#hash = hash;
-    this.#signature = signature;
-    this.#last_update = timestamp;
-    return this;
-  }
-
 
 /**
  * Base64-encoded ML-KEM-768 public key used for private-information encryption.
@@ -2738,6 +2856,204 @@ export class MajikUniversalID {
   // PRIVATE HELPERS
   // ═══════════════════════════════════════════
 
+
+  private static _isCorePublicKey(namespace: KeyId): boolean {
+    return (
+      namespace === KeyId.X25519 ||
+      namespace === KeyId.ED25519 ||
+      namespace === KeyId.ML_KEM_768 ||
+      namespace === KeyId.ML_DSA_87
+    );
+  }
+
+  private _getCanonicalSigningKeySet(): MUIDSigningKeyJSON {
+    if (this.#identity_version === 2) {
+      if (!this.#signing_key_set) {
+        throw new MajikUniversalIDIntegrityError(
+          "MUID v2 identity is missing its namespaced signing-key set.",
+        );
+      }
+      return {
+        ...this.#signing_key_set,
+        keys: this.#signing_key_set.keys.map((entry) => ({ ...entry })),
+      };
+    }
+    return MajikUniversalID._buildKeySetFromLegacyBundle(this.#signing_key);
+  }
+
+  private _assertPublicKeyMutationKey(key: MajikKey): void {
+    assertDefined(key, "key");
+    if (key.isLocked) {
+      throw new MajikUniversalIDKeyError(
+        "The currently bound MajikKey must be unlocked to mutate public keys.",
+      );
+    }
+    this._assertBoundKey(key.fingerprint);
+
+    const expectedKeys: Array<[KeyId, string]> = [
+      [KeyId.X25519, this.#signing_key.x25519_public_key],
+      [KeyId.ED25519, this.#signing_key.ed_public_key],
+      [KeyId.ML_KEM_768, this.#signing_key.ml_kem_public_key],
+      [KeyId.ML_DSA_87, this.#signing_key.ml_dsa_public_key],
+    ];
+
+    for (const [namespace, expected] of expectedKeys) {
+      try {
+        if (
+          !key.hasKey(namespace) ||
+          bytesToBase64(key.getPublicKey(namespace)) !== expected
+        ) {
+          throw new MajikUniversalIDKeyError(
+            `MajikKey public material for "${namespace}" does not match this identity's bound key bundle.`,
+          );
+        }
+      } catch (error) {
+        if (error instanceof MajikUniversalIDKeyError) throw error;
+        throw new MajikUniversalIDKeyError(
+          `MajikKey cannot provide the bound core public key "${namespace}".`,
+          error,
+        );
+      }
+    }
+  }
+
+  private _encodeManagedPublicKey(
+    key: MajikKey,
+    namespace: KeyId,
+    publicKey?: Uint8Array,
+  ): Base64 {
+    const namespaceValues = new Set<string>(Object.values(KeyId));
+    const definition = namespaceValues.has(namespace)
+      ? getAlgorithm(namespace)
+      : undefined;
+
+    if (
+      !definition ||
+      !definition.implemented ||
+      definition.kind === "derived" ||
+      (definition.status !== "stable" &&
+        definition.status !== "experimental")
+    ) {
+      throw new MajikUniversalIDKeyError(
+        `Majik Key namespace "${namespace}" is not an enabled stored-key algorithm.`,
+      );
+    }
+
+    let rawPublicKey: Uint8Array;
+    try {
+      rawPublicKey = publicKey ?? key.getPublicKey(namespace);
+    } catch (error) {
+      throw new MajikUniversalIDKeyError(
+        `MajikKey does not contain a public key for "${namespace}". Supply raw public-key bytes or add the key to MajikKey first.`,
+        error,
+      );
+    }
+
+    if (
+      !(rawPublicKey instanceof Uint8Array) ||
+      rawPublicKey.byteLength === 0 ||
+      rawPublicKey.byteLength > MAX_MUID_PUBLIC_KEY_BYTES
+    ) {
+      throw new MajikUniversalIDKeyError(
+        "Public key must be a non-empty Uint8Array within the MUID public-key size limit.",
+      );
+    }
+
+    return bytesToBase64(Uint8Array.from(rawPublicKey));
+  }
+
+  private async _applyPublicKeySetMutation(
+    key: MajikKey,
+    current: MUIDSigningKeyJSON,
+    keys: MUIDPublicKeyEntryJSON[],
+  ): Promise<void> {
+    if (
+      !Number.isSafeInteger(current.keysVersion) ||
+      current.keysVersion >= 0xffffffff
+    ) {
+      throw new MajikUniversalIDKeyError(
+        "MUID keysVersion cannot be incremented beyond the supported uint32 range.",
+      );
+    }
+
+    const candidate: MUIDSigningKeyJSON = {
+      ...current,
+      keysVersion: current.keysVersion + 1,
+      keys,
+    };
+
+    let nextKeySet: MUIDSigningKeyJSON;
+    try {
+      const normalized = signingKeyToCBOR(candidate);
+      nextKeySet = {
+        ...candidate,
+        keys: normalized.keys.map((entry) => ({
+          id: entry.id,
+          publicKey: bytesToBase64(entry.publicKey),
+        })),
+      };
+    } catch (error) {
+      throw new MajikUniversalIDKeyError(
+        "The proposed MUID public-key set is invalid.",
+        error,
+      );
+    }
+
+    const newHash = computeMUIDIdentityHashV2(
+      this.#id,
+      this.#user_id,
+      this.#timestamp,
+      nextKeySet,
+      this.#metadata.private.envelope as MUIDPrivateInfoJSON | undefined,
+    );
+    const signedAt = now();
+    const canonicalPayload = JSON.stringify({
+      id: this.#id,
+      user_id: this.#user_id,
+      timestamp: this.#timestamp,
+      hash: newHash,
+    });
+
+    let attestation: MajikSignatureJSON;
+    try {
+      const signed = await MajikSignature.sign(canonicalPayload, key, {
+        contentType: "application/majikid",
+        timestamp: signedAt,
+      });
+      attestation = signed.toJSON();
+      const verification = MajikSignature.verify(
+        canonicalPayload,
+        attestation,
+        bundleToSignerKeys(this.#signing_key),
+      );
+      if (!verification.valid) {
+        throw new MajikUniversalIDSigningError(
+          "The updated identity key set was not signed by its currently bound key.",
+          verification.reason,
+        );
+      }
+    } catch (error) {
+      if (error instanceof MajikUniversalIDSigningError) throw error;
+      throw new MajikUniversalIDSigningError(
+        "Failed to sign the updated MUID public-key set.",
+        error,
+      );
+    }
+
+    // The state transition is atomic: no identity fields change until the
+    // candidate key set and its current-key hybrid attestation are verified.
+    this.#identity_version = 2;
+    this.#signing_key_set = nextKeySet;
+    this.#hash = newHash;
+    this.#signature = MajikUniversalID._buildIDSignature(attestation, [
+      "id",
+      "user_id",
+      "timestamp",
+      "hash",
+    ]);
+    this._touch();
+  }
+
   private _touch(): void {
     this.#last_update = now();
   }
@@ -2957,11 +3273,11 @@ export class MajikUniversalID {
     bundle: MajikKeyPublicBundle,
     extended?: MUIDSigningKeyJSON,
   ): MUIDSigningKeyJSON {
-    const coreKeys = [
-      { id: "classic:x25519", publicKey: bundle.x25519_public_key },
-      { id: "classic:ed25519", publicKey: bundle.ed_public_key },
-      { id: "pq:ml-kem-768", publicKey: bundle.ml_kem_public_key },
-      { id: "pq:ml-dsa-87", publicKey: bundle.ml_dsa_public_key },
+    const coreKeys: MUIDPublicKeyEntryJSON[] = [
+      { id: KeyId.X25519, publicKey: bundle.x25519_public_key },
+      { id: KeyId.ED25519, publicKey: bundle.ed_public_key },
+      { id: KeyId.ML_KEM_768, publicKey: bundle.ml_kem_public_key },
+      { id: KeyId.ML_DSA_87, publicKey: bundle.ml_dsa_public_key },
     ];
 
     const keySet: MUIDSigningKeyJSON = extended

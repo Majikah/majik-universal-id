@@ -3,6 +3,7 @@
  * structures. Structural validation is separate from cryptographic trust.
  */
 import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import { KeyId } from "@majikah/majik-key";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
   MAX_MUID_CIPHERTEXT_BYTES,
@@ -261,22 +262,27 @@ function compareText(a: string, b: string): number {
 
 // ─── Namespaced public key set ───────────────────────────────────────────────
 
+const MAJIK_KEY_IDS = new Set<string>(Object.values(KeyId));
+
+function requiredKeyId(value: unknown, path: string): KeyId {
+  const id = requiredSafeText(value, path, MAX_MUID_KEY_ID_CHARS);
+  if (!MAJIK_KEY_IDS.has(id)) {
+    throw new TypeError(
+      path + " must be a registered @majikah/majik-key KeyId namespace",
+    );
+  }
+  return id as KeyId;
+}
+
 function publicKeyEntryToCBOR(
   entry: MUIDPublicKeyEntryJSON,
 ): MUIDPublicKeyEntryCBOR {
   const entryRecord = asRecord(entry, "signing_key.keys[]");
   assertOnlyKeys(entryRecord, "signing_key.keys[]", ["id", "publicKey"]);
-  const id = requiredSafeText(
+  const id = requiredKeyId(
     entryRecord.id,
     "signing_key.keys[].id",
-    MAX_MUID_KEY_ID_CHARS,
   );
-
-  if (!/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/.test(id)) {
-    throw new TypeError(
-      "signing_key.keys[].id must use the namespaced family:name format",
-    );
-  }
 
   const publicKey = bytesFromBase64(
     entryRecord.publicKey,
@@ -382,10 +388,9 @@ export function signingKeyFromCBOR(input: unknown): MUIDSigningKeyJSON {
       "publicKey",
     ]);
     return {
-      id: requiredString(
+      id: requiredKeyId(
         entry.id,
         "signing_key.keys[" + index + "].id",
-        MAX_MUID_KEY_ID_CHARS,
       ),
       publicKey: base64FromCBOR(
         entry.publicKey,

@@ -106,6 +106,47 @@ The identity's public-key set includes the core keys:
 
 The Majik Key fingerprint is the Base64-encoded SHA-256 digest of the raw X25519 public key. The fixed legacy `signing_key` projection remains available for compatibility, while identity v2 commits to the full namespaced key set.
 
+### Inspecting and managing namespaced public keys
+
+Use `KeyId` from `@majikah/majik-key` for namespace values. Identity and
+artifact inspection return detached raw public-key bytes, matching Majik Key's
+`getPublicKey()` convention:
+
+```typescript
+import { KeyId } from "@majikah/majik-key";
+import { MajikUniversalIDMUID } from "@majikah/majik-universal-id";
+
+const publicKeys = identity.getPublicKeys();
+const x25519 = identity.getPublicKey(KeyId.X25519);
+
+// Structural artifact inspection; this does not verify identity trust.
+const artifactKeys = await MajikUniversalIDMUID.getPublicKeys(muidBytes);
+const mlKem = await MajikUniversalIDMUID.getPublicKey(
+  muidBytes,
+  KeyId.ML_KEM_768,
+);
+```
+
+To change the identity's public-key set, pass the namespace and its currently
+bound, **unlocked** `MajikKey`. Omit the final argument to copy the namespace's
+public key from that MajikKey, or provide replacement raw `Uint8Array` bytes
+from another key source:
+
+```typescript
+await identity.addPublicKey(KeyId.ML_KEM_512, key, newPublicKeyBytes);
+await identity.updatePublicKey(KeyId.ML_KEM_512, key, renewedPublicKeyBytes);
+await identity.removePublicKey(KeyId.ML_KEM_512, key);
+```
+
+Every mutation advances `keysVersion`, signs the updated identity commitment
+with the current bound key, and verifies the hybrid attestation before
+committing state. Mutations require a mutable identity. The four core keys
+cannot be added, changed or removed independently; replace them through
+`rotateKey()`. Removing an optional key affects only the MUID identity's
+published key set, not the key material stored in the Majik Key account.
+
+
+
 ### Private information
 
 Private personal information is encrypted before persistence. The stored representation contains the encrypted MajikEnvelope, not the decrypted profile. A successful decryption populates an in-memory value for the current instance only.
@@ -327,6 +368,9 @@ The exported TypeScript declarations and JSDoc are the reference for method sign
 | `MajikUniversalID.rotateKey()` | Rotate using MajikKey instances |
 | `MajikUniversalID.rotateKeyWithSigner()` | Rotate through a native signer callback |
 | `MajikUniversalID.validate()` | Validate local identity consistency |
+| `MajikUniversalID.getPublicKeys()` / `getPublicKey()` | Inspect identity public keys by Majik Key namespace |
+| `MajikUniversalID.addPublicKey()` / `updatePublicKey()` / `removePublicKey()` | Mutate the signed public-key set with the unlocked bound key |
+| `MajikUniversalIDMUID.getPublicKeys()` / `getPublicKey()` | Extract public keys from a structurally parsed .muid artifact |
 | `MajikUniversalIDMUID.from()` | Parse a .muid artifact structurally |
 
 ## Compatibility and versioning

@@ -58,18 +58,29 @@ binary values are CBOR byte strings, not Base64 text.
 
 - `version: 1`
 - `fingerprint`: raw 32-byte fingerprint
-- `keysVersion`: positive integer for key-set/registry compatibility
+- `keysVersion`: positive uint32 revision for the identity's public-key set; starts at 1 and increments for each signed add, remove or update
 - `keys`: array of `{ id, publicKey }` entries
 
 Key identifiers use Majik Key's `family:name` namespace convention, for
 example `classic:x25519`, `classic:ed25519`, `pq:ml-kem-768` and
 `pq:ml-dsa-87`.
 
-MUID v1 requires those four core key identifiers. Additional namespaced key
-identifiers are allowed and preserved when structurally valid. Unknown
-algorithms are not thereby declared supported or trusted. Known v1 core
-algorithms have their public-key lengths enforced. Duplicate identifiers are
-rejected and key entries are emitted in ordinal identifier order.
+MUID v1 requires those four core key identifiers. Every key identifier must
+be a value exported by `KeyId` from `@majikah/majik-key`; unknown namespace
+strings are rejected even when they follow the `family:name` syntax. The
+presence of a registered identifier does not mean its algorithm is enabled or
+trusted. Domain-level mutation APIs accept only stored, implemented algorithms
+that are not reserved or unsupported. Duplicate identifiers are rejected and
+key entries are emitted in ordinal identifier order.
+
+The identity-level `MajikUniversalID.addPublicKey()`,
+`removePublicKey()` and `updatePublicKey()` methods require the currently
+bound `MajikKey` to be unlocked. Each operation increments `keysVersion`,
+recomputes the v2 identity commitment and verifies a new hybrid attestation
+from the current bound signing keys before changing the in-memory identity.
+The four core keys cannot be changed independently; use the key-rotation flow.
+Removing an optional entry removes it from the MUID identity's published key
+set, not from the underlying Majik Key account.
 
 ### 3.2 signature
 
@@ -143,9 +154,10 @@ construction and must not depend on incidental CBOR map ordering.
   Majik Key.
 - No private signing key, KEM secret key or decrypted personal information may
   appear in a MUID artifact.
-- Unknown namespaced keys are preserved as opaque public key entries and must
-  not be used for cryptographic operations until trusted implementations and
-  policies support them.
+- Every public-key identifier must be registered in Majik Key's `KeyId`
+  namespace. Registered-but-disabled algorithms may be represented in an
+  imported artifact, but the mutation API only adds enabled stored algorithms.
+  Unknown namespace strings are rejected by the parser.
 - MUID files should be stored in private object storage and access-controlled
   by the application.
 
