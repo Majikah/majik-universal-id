@@ -2257,6 +2257,10 @@ export class MajikUniversalID {
         compactSource.signerId !== keySet.fingerprint ||
         compactSource.signerEdPublicKey !== bytesToBase64(edKey.publicKey) ||
         compactSource.signerMlDsaPublicKey !== bytesToBase64(mlDsaKey.publicKey) ||
+        data.signature.algorithm !== SignatureAlgorithm.HYBRID_ED25519_ML_DSA_87 ||
+        JSON.stringify(data.signature.signed_fields) !==
+          JSON.stringify(["id", "user_id", "timestamp", "hash"]) ||
+        data.signature.signed_at !== compactSource.timestamp ||
         data.signature.signer_fingerprint !== compactSource.signerId ||
         data.signature.signer_ed_public_key !== compactSource.signerEdPublicKey ||
         data.signature.signer_ml_dsa_public_key !== compactSource.signerMlDsaPublicKey ||

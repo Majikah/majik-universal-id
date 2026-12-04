@@ -98,6 +98,9 @@ describe("MUID v2 core identity cryptography", () => {
     )!;
     keyEntry.publicKey =
       (keyEntry.publicKey[0] === "A" ? "B" : "A") + keyEntry.publicKey.slice(1);
+    // Keep the transitional fixed-key projection consistent so this reaches
+    // the v2 hash check instead of failing the projection cross-check first.
+    json.signing_key.ml_kem_public_key = keyEntry.publicKey;
 
     await expect(MajikUniversalID.fromJSON(json)).rejects.toThrow(
       /Integrity hash mismatch/,

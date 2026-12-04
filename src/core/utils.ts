@@ -232,6 +232,34 @@ export function computeMUIDPrivateInfoHash(
     throw new TypeError("MUID v2 private information must use MajikEnvelope v3");
   }
 
+  const envelopeRecord = envelope as unknown as Record<string, unknown>;
+  for (const field of Object.keys(envelopeRecord)) {
+    if (!["version", "fingerprint", "payload"].includes(field)) {
+      throw new TypeError("MUID private-info envelope contains unsupported field: " + field);
+    }
+  }
+
+  const payloadRecord = envelope.payload as unknown as Record<string, unknown>;
+  const hasSinglePayload = Object.prototype.hasOwnProperty.call(
+    payloadRecord,
+    "mlKemCipherText",
+  );
+  const hasGroupPayload = Object.prototype.hasOwnProperty.call(
+    payloadRecord,
+    "keys",
+  );
+  if (hasSinglePayload === hasGroupPayload) {
+    throw new TypeError("MUID private-info envelope payload discriminator is invalid");
+  }
+  const allowedPayloadFields = hasSinglePayload
+    ? ["iv", "ciphertext", "mlKemCipherText"]
+    : ["iv", "ciphertext", "keys"];
+  for (const field of Object.keys(payloadRecord)) {
+    if (!allowedPayloadFields.includes(field)) {
+      throw new TypeError("MUID private-info payload contains unsupported field: " + field);
+    }
+  }
+
   chunks.push(new Uint8Array([1]));
   const fingerprint = base64ToBytes(envelope.fingerprint);
   if (fingerprint.byteLength !== 32) {
@@ -259,11 +287,19 @@ export function computeMUIDPrivateInfoHash(
     }
     appendLengthPrefixed(chunks, kemCiphertext);
   } else {
-    const recipients = envelope.payload.keys.map((entry) => ({
-      fingerprint: base64ToBytes(entry.fingerprint),
-      mlKemCipherText: base64ToBytes(entry.mlKemCipherText),
-      encryptedAesKey: base64ToBytes(entry.encryptedAesKey),
-    })).sort((a, b) => compareByteArrays(a.fingerprint, b.fingerprint));
+    const recipients = envelope.payload.keys.map((entry) => {
+      const recipient = entry as unknown as Record<string, unknown>;
+      for (const field of Object.keys(recipient)) {
+        if (!["fingerprint", "mlKemCipherText", "encryptedAesKey"].includes(field)) {
+          throw new TypeError("MUID group recipient contains unsupported field: " + field);
+        }
+      }
+      return {
+        fingerprint: base64ToBytes(entry.fingerprint),
+        mlKemCipherText: base64ToBytes(entry.mlKemCipherText),
+        encryptedAesKey: base64ToBytes(entry.encryptedAesKey),
+      };
+    }).sort((a, b) => compareByteArrays(a.fingerprint, b.fingerprint));
 
     if (recipients.length === 0 || recipients.length > 128) {
       throw new TypeError("MUID group envelope must contain between 1 and 128 recipients");
@@ -312,6 +348,17 @@ export function computeMUIDIdentityHashV2(
 ): SHA3_512Hash {
   if (signingKeySet.version !== 1) {
     throw new TypeError("Unsupported MUID key-set schema version");
+  }
+  if (!id || !user_id || !timestamp) {
+    throw new TypeError("MUID v2 identity coordinates must be non-empty");
+  }
+  if (
+    privateInfo &&
+    privateInfo.fingerprint !== signingKeySet.fingerprint
+  ) {
+    throw new TypeError(
+      "MUID private-info fingerprint must match the active key-set fingerprint",
+    );
   }
   if (!Number.isSafeInteger(signingKeySet.keysVersion) || signingKeySet.keysVersion < 1) {
     throw new TypeError("MUID keysVersion must be a positive safe integer");
