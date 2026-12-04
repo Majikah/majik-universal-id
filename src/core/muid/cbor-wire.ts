@@ -72,6 +72,16 @@ function asRecord(value: unknown, path: string): Record<string, unknown> {
   if (prototype !== Object.prototype && prototype !== null) {
     throw new TypeError(path + " must be a plain CBOR map/object");
   }
+  const keys = Reflect.ownKeys(value);
+  if (keys.some((key) => typeof key !== "string")) {
+    throw new TypeError(path + " must not contain symbol keys");
+  }
+  for (const key of keys as string[]) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) {
+      throw new TypeError(path + "." + key + " must be an enumerable data property");
+    }
+  }
   return value as Record<string, unknown>;
 }
 
@@ -106,15 +116,6 @@ function requiredString(
     );
   }
   return value;
-}
-
-function optionalString(
-  value: unknown,
-  path: string,
-  maxLength = 4096,
-): string | undefined {
-  if (value === undefined) return undefined;
-  return requiredString(value, path, maxLength);
 }
 
 function requiredVersionOne(value: unknown, path: string): void {

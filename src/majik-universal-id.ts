@@ -887,27 +887,41 @@ export class MajikUniversalID {
     options?: FromJSONOptions,
   ): Promise<MajikUniversalID> {
     try {
-      if (
-        !bundle ||
-        typeof bundle !== "object" ||
-        bundle.version !== 1 ||
-        !bundle.compact ||
-        typeof bundle.compact !== "object" ||
-        bundle.compact.compact_version !== 1
-      ) {
+      if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) {
         throw new MajikUniversalIDDeserializationError(
           "Unsupported or malformed MajikUniversalID bundle.",
         );
       }
-
-      const bundleKeys = Object.keys(bundle as unknown as Record<string, unknown>);
-      if (bundleKeys.some((key) => !["version", "compact", "muid"].includes(key))) {
+      const bundlePrototype = Object.getPrototypeOf(bundle);
+      if (bundlePrototype !== Object.prototype && bundlePrototype !== null) {
         throw new MajikUniversalIDDeserializationError(
-          "MajikUniversalID bundle contains unsupported fields.",
+          "MajikUniversalID bundle must be a plain object.",
         );
       }
-      assertSafeJSONInput(bundle.compact, "MajikUniversalID compact projection");
-      const compact = bundle.compact;
+      const bundleDescriptors = Object.getOwnPropertyDescriptors(bundle);
+      for (const key of Reflect.ownKeys(bundleDescriptors)) {
+        if (typeof key !== "string" || !["version", "compact", "muid"].includes(key)) {
+          throw new MajikUniversalIDDeserializationError(
+            "MajikUniversalID bundle contains unsupported fields.",
+          );
+        }
+        const descriptor = bundleDescriptors[key];
+        if (!descriptor.enumerable || !("value" in descriptor)) {
+          throw new MajikUniversalIDDeserializationError(
+            "MajikUniversalID bundle fields must be enumerable data properties.",
+          );
+        }
+      }
+      const bundleVersion = bundleDescriptors.version?.value;
+      const compact = bundleDescriptors.compact?.value as MajikUniversalIDCompactJSON;
+      const muidInput = bundleDescriptors.muid?.value as MajikUniversalIDBundle["muid"];
+      if (bundleVersion !== 1 || !compact || typeof compact !== "object" ||
+          Array.isArray(compact) || compact.compact_version !== 1) {
+        throw new MajikUniversalIDDeserializationError(
+          "Unsupported or malformed MajikUniversalID bundle.",
+        );
+      }
+      assertSafeJSONInput(compact, "MajikUniversalID compact projection");
       if (compact.identity_version !== 1 && compact.identity_version !== 2) {
         throw new MajikUniversalIDDeserializationError(
           "Compact identity_version must be 1 or 2.",
@@ -936,15 +950,15 @@ export class MajikUniversalID {
       }
 
       if (
-        !(bundle.muid instanceof Uint8Array) &&
-        !(bundle.muid instanceof ArrayBuffer) &&
-        !(typeof Blob !== "undefined" && bundle.muid instanceof Blob)
+        !(muidInput instanceof Uint8Array) &&
+        !(muidInput instanceof ArrayBuffer) &&
+        !(typeof Blob !== "undefined" && muidInput instanceof Blob)
       ) {
         throw new MajikUniversalIDDeserializationError(
           "MajikUniversalID bundle muid must be Blob, Uint8Array or ArrayBuffer.",
         );
       }
-      const artifact = await MajikUniversalIDMUID.from(bundle.muid);
+      const artifact = await MajikUniversalIDMUID.from(muidInput);
       const document = artifact.toJSON();
       if (document.id !== compact.id) {
         throw new MajikUniversalIDIntegrityError(

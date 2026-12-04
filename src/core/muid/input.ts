@@ -42,6 +42,46 @@ export function assertSafeJSONString(
         MAX_MUID_JSON_BYTES + " bytes",
     );
   }
+
+  // Reject deeply nested or extremely fragmented JSON before invoking the
+  // native parser. Braces inside quoted strings and escaped quotes are ignored.
+  let depth = 0;
+  let tokens = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      tokens++;
+    } else if (char === "{" || char === "[") {
+      depth++;
+      tokens++;
+      if (depth > MAX_MUID_JSON_DEPTH) {
+        throw new TypeError(
+          path + " exceeds the maximum supported nesting depth of " +
+            MAX_MUID_JSON_DEPTH,
+        );
+      }
+    } else if (char === "}" || char === "]") {
+      depth--;
+      if (depth < 0) throw new TypeError(path + " has unbalanced JSON delimiters");
+    } else if (char === "," || char === ":") {
+      tokens++;
+    }
+    if (tokens > MAX_MUID_JSON_NODES * 2) {
+      throw new TypeError(path + " exceeds the maximum supported JSON token count");
+    }
+  }
+  if (inString || depth !== 0) {
+    throw new TypeError(path + " has unterminated strings or unbalanced delimiters");
+  }
 }
 
 /**
@@ -143,8 +183,16 @@ export function assertSafeJSONInput(
         throw new TypeError(frame.path + " exceeds the maximum array length");
       }
 
+      const ownKeys = Reflect.ownKeys(value);
+      if (ownKeys.some((key) => typeof key === "symbol")) {
+        throw new TypeError(frame.path + " must not contain symbol properties");
+      }
       const keys = Object.keys(value);
-      if (keys.length !== value.length) {
+      if (
+        keys.length !== value.length ||
+        ownKeys.length !== value.length + 1 ||
+        ownKeys[ownKeys.length - 1] !== "length"
+      ) {
         throw new TypeError(frame.path + " must not be sparse or have extra properties");
       }
       addBytes(value.length * 2 + 2, frame.path);
