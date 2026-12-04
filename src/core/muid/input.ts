@@ -31,7 +31,7 @@ export function assertSafeJSONString(
   if (typeof value !== "string" || value.length === 0) {
     throw new TypeError(path + " must be a non-empty string");
   }
-  if (value.length > MAX_MUID_JSON_BYTES) {
+  if (value.length > maxBytes) {
     throw new TypeError(
       path + " exceeds the maximum supported size of " +
         maxBytes + " bytes",
@@ -303,7 +303,7 @@ export function decodeCanonicalBase64JSON(
   if (bytes.byteLength > maxBytes) {
     throw new TypeError(
       path + " exceeds the maximum supported decoded size of " +
-        MAX_MUID_JSON_BYTES + " bytes",
+        maxBytes + " bytes",
     );
   }
 

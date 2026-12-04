@@ -33,6 +33,7 @@
  */
 
 import { MajikSignature } from "@majikah/majik-signature";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type {
   MajikSignatureJSON,
   VerificationResult,
@@ -3036,6 +3037,14 @@ export class MajikUniversalID {
         "public_key must match signing_key.x25519_public_key.",
       );
     }
+    const derivedFingerprint = bytesToBase64(
+      sha256(base64ToBytes(signingKey.x25519_public_key as string)),
+    );
+    if (derivedFingerprint !== signingKey.fingerprint) {
+      throw new MajikUniversalIDDeserializationError(
+        "signing_key.fingerprint must be the SHA-256 fingerprint of signing_key.x25519_public_key.",
+      );
+    }
 
     const meta = asRecord(d.metadata, "metadata");
     const privateInfo = asRecord(meta.private, "metadata.private");
@@ -3114,6 +3123,15 @@ export class MajikUniversalID {
     bytes(signature.ed_signature, "signature.ed_signature", MUID_ED25519_SIGNATURE_BYTES);
     bytes(signature.ml_dsa_signature, "signature.ml_dsa_signature", MUID_ML_DSA_87_SIGNATURE_BYTES);
     timestamp(signature.signed_at, "signature.signed_at");
+    if (
+      signature.signer_fingerprint !== signingKey.fingerprint ||
+      signature.signer_ed_public_key !== signingKey.ed_public_key ||
+      signature.signer_ml_dsa_public_key !== signingKey.ml_dsa_public_key
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "Identity signature signer keys must match the bound signing_key bundle.",
+      );
+    }
 
     if (
       !Array.isArray(signature.signed_fields) ||

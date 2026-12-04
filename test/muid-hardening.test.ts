@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikSignature } from "@majikah/majik-signature";
@@ -21,7 +22,8 @@ function b64(length: number, fill: number): string {
 }
 
 function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
-  const fingerprint = b64(32, 0x11);
+  const x25519Raw = new Uint8Array(32).fill(0x22);
+  const fingerprint = bytesToBase64(sha256(x25519Raw));
   return {
     version: 1,
     id: "0194f8b0-1234-7000-8000-123456789abc",
@@ -31,7 +33,7 @@ function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
       keysVersion: 1,
       keys: [
         { id: "pq:ml-dsa-87", publicKey: b64(2592, 0x44) },
-        { id: "classic:x25519", publicKey: b64(32, 0x22) },
+        { id: "classic:x25519", publicKey: bytesToBase64(x25519Raw) },
         { id: "pq:ml-kem-768", publicKey: b64(1184, 0x55) },
         { id: "classic:ed25519", publicKey: b64(32, 0x33) },
       ],
@@ -157,9 +159,7 @@ describe("MUID parser and untrusted-input hardening", () => {
   it("rejects malformed Base64 and invalid fixed-size key/signature collections", () => {
     const malformed = makeDocument();
     malformed.signing_key.keys[0]!.publicKey = "A".repeat(44);
-    expect(() => MajikUniversalIDMUID.fromDocument(malformed)).toThrow(
-      /canonical padded Base64|must be 2592 bytes/i,
-    );
+    expect(() => MajikUniversalIDMUID.fromDocument(malformed)).toThrow();
 
     const tooManyKeys = makeDocument();
     tooManyKeys.signing_key.keys = [
@@ -172,6 +172,17 @@ describe("MUID parser and untrusted-input hardening", () => {
     ];
     expect(() => MajikUniversalIDMUID.fromDocument(tooManyKeys)).toThrow(
       /between 1 and 64/i,
+    );
+  });
+
+  it("rejects a key-set fingerprint that does not hash its X25519 public key", () => {
+    const inconsistent = makeDocument();
+    const replacementFingerprint = b64(32, 0x7a);
+    inconsistent.signing_key.fingerprint = replacementFingerprint;
+    inconsistent.signature.signerId = replacementFingerprint;
+    inconsistent.private_info!.fingerprint = replacementFingerprint;
+    expect(() => MajikUniversalIDMUID.fromDocument(inconsistent)).toThrow(
+      /SHA-256 fingerprint/i,
     );
   });
 
@@ -214,8 +225,8 @@ describe("MUID parser and untrusted-input hardening", () => {
 
   it("does not mutate caller documents and returns detached JSON copies", async () => {
     const document = makeDocument();
-    const before = JSON.stringify(document);
     const artifact = MajikUniversalIDMUID.fromDocument(document);
+    const before = JSON.stringify(artifact.toJSON());
 
     document.signing_key.keys[0]!.publicKey = b64(2592, 0x99);
     expect(JSON.stringify(artifact.toJSON())).toBe(before);

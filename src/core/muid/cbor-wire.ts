@@ -3,6 +3,7 @@
  * structures. Structural validation is separate from cryptographic trust.
  */
 import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import { sha256 } from "@noble/hashes/sha2.js";
 import {
   MAX_MUID_CIPHERTEXT_BYTES,
   MAX_MUID_ENVELOPE_RECIPIENTS,
@@ -321,6 +322,14 @@ export function signingKeyToCBOR(
     if (!seen.has(requiredId)) {
       throw new TypeError("Missing required MUID v1 key: " + requiredId);
     }
+  }
+
+  const x25519 = keys.find((entry) => entry.id === "classic:x25519")!;
+  const derivedFingerprint = sha256(x25519.publicKey);
+  if (bytesToBase64(derivedFingerprint) !== bytesToBase64(fingerprint)) {
+    throw new TypeError(
+      "signing_key.fingerprint must be the SHA-256 fingerprint of classic:x25519",
+    );
   }
 
   // Key entry order is semantic-free and normalized for reproducible output.
