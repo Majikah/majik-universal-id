@@ -3151,6 +3151,7 @@ export class MajikUniversalID {
       embedded = decodeCanonicalBase64JSON(
         serializedEnvelope,
         "signature.serialized_envelope",
+        MAX_MUID_IDENTITY_SIGNATURE_BYTES,
       );
     } catch (error) {
       throw new MajikUniversalIDDeserializationError(

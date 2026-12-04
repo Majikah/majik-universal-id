@@ -16,7 +16,7 @@ const BASE64_PATTERN =
 const encoder = new TextEncoder();
 
 function utf8Length(value: string, path: string): number {
-  if (value.length > MAX_MUID_JSON_BYTES) {
+  if (value.length > maxBytes) {
     throw new TypeError(path + " exceeds the maximum supported string size");
   }
   return encoder.encode(value).byteLength;
@@ -26,6 +26,7 @@ function utf8Length(value: string, path: string): number {
 export function assertSafeJSONString(
   value: unknown,
   path = "MUID JSON",
+  maxBytes = MAX_MUID_JSON_BYTES,
 ): asserts value is string {
   if (typeof value !== "string" || value.length === 0) {
     throw new TypeError(path + " must be a non-empty string");
@@ -33,13 +34,13 @@ export function assertSafeJSONString(
   if (value.length > MAX_MUID_JSON_BYTES) {
     throw new TypeError(
       path + " exceeds the maximum supported size of " +
-        MAX_MUID_JSON_BYTES + " bytes",
+        maxBytes + " bytes",
     );
   }
-  if (encoder.encode(value).byteLength > MAX_MUID_JSON_BYTES) {
+  if (encoder.encode(value).byteLength > maxBytes) {
     throw new TypeError(
       path + " exceeds the maximum supported size of " +
-        MAX_MUID_JSON_BYTES + " bytes",
+        maxBytes + " bytes",
     );
   }
 
@@ -53,7 +54,7 @@ export function assertSafeJSONString(
     const char = value[i];
     if (inString) {
       if (escaped) escaped = false;
-      else if (char === "\\\\") escaped = true;
+      else if (char === "\\") escaped = true;
       else if (char === '"') inString = false;
       continue;
     }
@@ -262,8 +263,9 @@ export function assertSafeJSONInput(
 export function decodeCanonicalBase64JSON(
   value: unknown,
   path = "MUID Base64 JSON",
+  maxBytes = MAX_MUID_JSON_BYTES,
 ): unknown {
-  const maxEncodedChars = Math.ceil(MAX_MUID_JSON_BYTES / 3) * 4;
+  const maxEncodedChars = Math.ceil(maxBytes / 3) * 4;
   if (
     typeof value !== "string" ||
     value.length === 0 ||
@@ -298,7 +300,7 @@ export function decodeCanonicalBase64JSON(
   if (btoa(canonical) !== value) {
     throw new TypeError(path + " must use canonical padded Base64");
   }
-  if (bytes.byteLength > MAX_MUID_JSON_BYTES) {
+  if (bytes.byteLength > maxBytes) {
     throw new TypeError(
       path + " exceeds the maximum supported decoded size of " +
         MAX_MUID_JSON_BYTES + " bytes",
@@ -314,7 +316,7 @@ export function decodeCanonicalBase64JSON(
     });
   }
 
-  assertSafeJSONString(source, path);
+  assertSafeJSONString(source, path, maxBytes);
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
