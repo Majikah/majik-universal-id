@@ -315,11 +315,25 @@ The container/payload versions and identity version are separate compatibility c
 
 Issues and pull requests are welcome. For protocol changes, update the relevant tests and `MUID_SPEC.md` alongside the implementation. Avoid changing canonical hash or signature inputs without an explicit identity-version migration plan.
 
+
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE).
+[Apache-2.0](LICENSE) — free for personal and commercial use.
+
+---
 
 ## Author
 
-Developed by [Zelijah](https://thezelijah.world).  
-[GitHub Sponsors](https://github.com/sponsors/jedlsf)
+Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
+
+**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+**Project Repository**: [https://github.com/Majikah/majik-universal-id](https://github.com/Majikah/majik-universal-id)
+
+---
+
+## Contact
+
+- **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
+- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
+- **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
