@@ -231,14 +231,18 @@ function preflightCBOR(bytes: Uint8Array): void {
       return;
     }
 
-    // cbor-x writes ordinary JavaScript records with its record extension:
-    // tag 105 introduces a record, while 26880–27135 reference record
-    // structures. These are retained for compatibility with existing MUID
-    // artifacts written by the original encoder. All other semantic tags
-    // remain forbidden in MUID v1.
+    // cbor-x uses tag 259 for JavaScript object maps and tag 105 plus
+    // implementation-defined ranges for its record extension. These bounded
+    // tags are retained for compatibility with existing MUID artifacts.
+    // All other semantic tags remain forbidden in MUID v1.
     if (major === 6) {
       const tag = readArgument(additional);
-      if (tag !== 105 && !(tag >= 26880 && tag <= 27135)) {
+      if (
+        tag !== 105 &&
+        tag !== 259 &&
+        !(tag >= 26880 && tag <= 27135) &&
+        !(tag >= 57344 && tag <= 57599)
+      ) {
         throw new TypeError("MUID CBOR semantic tag is not supported: " + tag);
       }
       readItem(depth + 1);
