@@ -16,7 +16,7 @@ const BASE64_PATTERN =
 const encoder = new TextEncoder();
 
 function utf8Length(value: string, path: string): number {
-  if (value.length > maxBytes) {
+  if (value.length > MAX_MUID_JSON_BYTES) {
     throw new TypeError(path + " exceeds the maximum supported string size");
   }
   return encoder.encode(value).byteLength;
