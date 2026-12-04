@@ -168,3 +168,63 @@ fields.
 - Maximum public-key byte string: 16 KiB.
 - Maximum group recipients: 128.
 - Maximum encrypted ciphertext byte string: 16 MiB.
+
+
+## 8. MUID v2 identity and compact database projection
+
+The binary container and CBOR payload remain at version 1. These versions
+describe framing and the portable artifact schema; they are independent from
+the identity hash/signature generation stored in the companion identity row.
+A MUID payload can therefore carry a v2 identity attestation without changing
+the container or payload version.
+
+The compact database projection has compact_version: 1 and carries the
+identity's non-cryptographic profile, verification state, settings, identity
+coordinates, hash, and minimal key metadata (kdf_version and registered_at).
+It deliberately omits:
+
+- the compatibility signing_key projection;
+- the namespaced signing_key_set;
+- the full identity signature projection; and
+- metadata.private.envelope.
+
+The compact private field remains exactly { encrypted: true }. Decrypted
+private information is never included. The omitted key set, compact hybrid
+attestation, and encrypted private envelope are stored in the companion
+.muid artifact. This split keeps large cryptographic values out of the
+database row while keeping the identity record independently queryable.
+
+## 9. Split persistence bundle
+
+The SDK bundle shape is:
+
+    interface MajikUniversalIDBundle {
+      version: 1;
+      compact: MajikUniversalIDCompactJSON;
+      muid: Blob | Uint8Array | ArrayBuffer;
+    }
+
+Persist compact as the JSON/database record and muid as the complete binary
+file in private object storage. The compact object is not a standalone
+identity and must not be supplied to fromJSON(); use fromBundle() with both
+components.
+
+## 10. Bundle reconstruction and trust
+
+fromBundle() parses the binary container, then cross-checks:
+
+- compact identity ID against the CBOR document ID;
+- compact X25519 public key against the namespaced key set;
+- signature signer fingerprint against the key-set fingerprint;
+- private-envelope presence and pending-reverification state; and
+- the reconstructed compatibility key and signature projections.
+
+It then verifies the identity integrity hash and hybrid identity attestation
+before returning a trusted domain object. Legacy v1 identity hashes remain on
+the existing v1 verification path; the bundle adapter does not silently
+rewrite or upgrade a legacy identity hash. The original full JSON and Base64
+APIs remain supported for legacy records.
+
+The .muid parser itself remains structural-only. A successful parse does not
+establish identity trust; callers should use the domain-level bundle
+reconstruction API before relying on the identity.
