@@ -592,8 +592,6 @@ function envelopePayloadFromCBOR(
     MUID_AES_GCM_TAG_BYTES,
   );
 
-  const hasSingle = obj.mlKemCipherText !== undefined;
-  const hasGroup = obj.keys !== undefined;
   if (hasSingle === hasGroup) {
     throw new TypeError(
       "private_info.payload must be either single-recipient or group payload",
@@ -628,6 +626,9 @@ function envelopePayloadFromCBOR(
 
   const keys = obj.keys.map((entry, index) => {
     const item = asRecord(entry, "private_info.payload.keys[" + index + "]");
+    assertOnlyKeys(item, "private_info.payload.keys[" + index + "]", [
+      "fingerprint", "mlKemCipherText", "encryptedAesKey",
+    ]);
     return {
       fingerprint: base64FromCBOR(
         item.fingerprint,
