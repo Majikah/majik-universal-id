@@ -234,9 +234,15 @@ export function computeMUIDPrivateInfoHash(
 
   const envelopeRecord = envelope as unknown as Record<string, unknown>;
   for (const field of Object.keys(envelopeRecord)) {
-    if (!["version", "fingerprint", "payload"].includes(field)) {
+    if (!["version", "fingerprint", "payload", "plaintext"].includes(field)) {
       throw new TypeError("MUID private-info envelope contains unsupported field: " + field);
     }
+  }
+  // MajikEnvelope.toJSON() currently emits an own plaintext property whose
+  // value is undefined for an encrypted envelope. That empty compatibility
+  // field is tolerated; any actual plaintext value is forbidden.
+  if (envelopeRecord.plaintext !== undefined) {
+    throw new TypeError("MUID private-info envelope must not contain plaintext");
   }
 
   const payloadRecord = envelope.payload as unknown as Record<string, unknown>;
