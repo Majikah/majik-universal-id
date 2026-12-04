@@ -8,6 +8,7 @@ import {
   MAX_MUID_ENVELOPE_RECIPIENTS,
   MAX_MUID_FILE_BYTES,
   MAX_MUID_JSON_BYTES,
+  MUID_HEADER_LENGTH,
   MajikUniversalID,
   MajikUniversalIDMUID,
   SignatureAlgorithm,

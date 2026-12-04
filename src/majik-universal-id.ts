@@ -845,7 +845,8 @@ export class MajikUniversalID {
     } catch (err) {
       if (err instanceof MajikUniversalIDError) throw err;
       throw new MajikUniversalIDDeserializationError(
-        "Failed to parse MajikUniversalID from JSON",
+        "Failed to parse MajikUniversalID from JSON" +
+          (err instanceof Error ? ": " + err.message : ""),
         err,
       );
     }
@@ -871,7 +872,8 @@ export class MajikUniversalID {
     } catch (err) {
       if (err instanceof MajikUniversalIDError) throw err;
       throw new MajikUniversalIDDeserializationError(
-        "Failed to deserialize MajikUniversalID from base64",
+        "Failed to deserialize MajikUniversalID from base64" +
+          (err instanceof Error ? ": " + err.message : ""),
         err,
       );
     }
@@ -2966,7 +2968,7 @@ export class MajikUniversalID {
     };
 
     const bytes = (value: unknown, path: string, expected: number): Uint8Array => {
-      if (typeof value !== "string" || value.length !== Math.ceil(expected * 4 / 3) * 4) {
+      if (typeof value !== "string" || value.length !== Math.ceil(expected / 3) * 4) {
         throw new MajikUniversalIDDeserializationError(
           path + " must be canonical Base64 for " + expected + " bytes.",
         );
@@ -3007,9 +3009,13 @@ export class MajikUniversalID {
     if (d.username !== null && d.username !== undefined) {
       text(d.username, "username", 256);
     }
-    if (typeof d.hash !== "string" || !/^[0-9a-f]{128}$/i.test(d.hash)) {
+    if (
+      typeof d.hash !== "string" ||
+      d.hash.length === 0 ||
+      d.hash.length > 128
+    ) {
       throw new MajikUniversalIDDeserializationError(
-        "hash must be a 128-character SHA3-512 hexadecimal digest.",
+        "hash must be a non-empty string no longer than 128 characters.",
       );
     }
     timestamp(d.timestamp, "timestamp");
