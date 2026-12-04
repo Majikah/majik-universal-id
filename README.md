@@ -144,7 +144,7 @@ const restored = await MajikUniversalID.fromBundle({
 
 // fromBundle validates the pairing, integrity hash and v2 attestation.
 const validation = restored.validate();
-if (!validation.isValid) {
+if (!validation.is_valid) {
   throw new Error("Identity validation failed");
 }
 ```
