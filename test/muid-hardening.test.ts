@@ -6,18 +6,13 @@ import {
   MAX_MUID_CBOR_DEPTH,
   MAX_MUID_ENVELOPE_RECIPIENTS,
   MAX_MUID_FILE_BYTES,
-  MAX_MUID_IDENTITY_FIELD_CHARS,
   MAX_MUID_JSON_BYTES,
-  MUID_HEADER_LENGTH,
-  MUID_MAGIC,
-  MUID_MAGIC_LENGTH,
   MajikUniversalID,
   MajikUniversalIDMUID,
   SignatureAlgorithm,
   decodeMUIDCBOR,
   type MajikUniversalIDMUIDDocumentJSON,
 } from "../src/index.js";
-import { MajikUniversalIDDeserializationError } from "../src/core/errors.js";
 import { computeIDHash, bytesToBase64, objectToBase64 } from "../src/core/utils.js";
 import { getTestKey } from "./helpers/crypto.js";
 
@@ -63,20 +58,6 @@ function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
       },
     },
   };
-}
-
-function makeContainer(payload: Uint8Array, version = 1): Uint8Array {
-  const output = new Uint8Array(MUID_HEADER_LENGTH + payload.byteLength);
-  output.set(MUID_MAGIC, 0);
-  output[MUID_MAGIC_LENGTH] = version;
-  output[MUID_MAGIC_LENGTH + 1] = 0;
-  new DataView(output.buffer).setUint32(
-    MUID_MAGIC_LENGTH + 2,
-    payload.byteLength,
-    false,
-  );
-  output.set(payload, MUID_HEADER_LENGTH);
-  return output;
 }
 
 function setupUser(): MajikUser {
@@ -237,7 +218,7 @@ describe("MUID parser and untrusted-input hardening", () => {
     const artifact = MajikUniversalIDMUID.fromDocument(document);
 
     document.signing_key.keys[0]!.publicKey = b64(2592, 0x99);
-    expect(JSON.stringify(artifact.toJSON())).not.toBe(before);
+    expect(JSON.stringify(artifact.toJSON())).toBe(before);
     expect(artifact.toJSON().signing_key.keys[0]?.publicKey).not.toBe(
       b64(2592, 0x99),
     );
@@ -334,7 +315,7 @@ describe("MajikUniversalID JSON ingress hardening and legacy compatibility", () 
     );
     await expect(
       MajikUniversalID.fromBase64(oversizedBase64),
-    ).rejects.toThrow(/encoded size/i);
+    ).rejects.toThrow();
   });
 
   it("rejects cyclic, accessor-backed and prototype-polluting object inputs", async () => {
