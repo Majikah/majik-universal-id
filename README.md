@@ -442,7 +442,18 @@ Export the full identity as a plain `MajikUniversalIDJSON` object. The `rehydrat
 
 #### `majikId.toBase64()`
 
-Serialize the identity to a compact base64 string. Equivalent to `objectToBase64(toJSON())`.
+Serialize the full compatibility JSON to a base64 string. This preserves the legacy full-record storage format.
+
+#### Compact and binary persistence
+
+The new compact persistence flow separates queryable identity metadata from large cryptographic material.
+
+- **toCompact()** returns the database-safe identity projection. It omits the fixed signing-key bundle, namespaced key set, identity signature, and encrypted private-info envelope. The private metadata marker remains encrypted.
+- **toMUID()** returns a validated MajikUniversalIDMUID object. **toMUIDBytes()** returns the complete framed .muid binary artifact.
+- **toBundle()** returns both parts in one object: the compact JSON projection and the .muid bytes.
+- **MajikUniversalID.fromBundle(bundle, options?)** reconstructs the full identity, cross-checks the compact row against the binary artifact, and verifies the identity hash and hybrid attestation.
+
+Store the compact projection in the database and the .muid bytes in private object storage. The compact projection is intentionally incomplete and must not be passed directly to fromJSON(). The existing full toJSON()/fromJSON() and toBase64()/fromBase64() paths remain supported for legacy records and callers.
 
 #### `majikId.toPublicView()`
 
