@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
 import {
   MajikUniversalIDMUID,
@@ -15,7 +16,8 @@ function b64(length: number, fill: number): string {
 }
 
 function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
-  const fingerprint = b64(32, 0x11);
+  const x25519Raw = new Uint8Array(32).fill(0x22);
+  const fingerprint = bytesToBase64(sha256(x25519Raw));
   return {
     version: 1,
     id: "0194f8b0-1234-7000-8000-123456789abc",
@@ -25,7 +27,7 @@ function makeDocument(): MajikUniversalIDMUIDDocumentJSON {
       keysVersion: 1,
       keys: [
         { id: "pq:ml-dsa-87", publicKey: b64(2592, 0x44) },
-        { id: "classic:x25519", publicKey: b64(32, 0x22) },
+        { id: "classic:x25519", publicKey: bytesToBase64(x25519Raw) },
         { id: "pq:ml-kem-768", publicKey: b64(1184, 0x55) },
         { id: "classic:ed25519", publicKey: b64(32, 0x33) },
       ],

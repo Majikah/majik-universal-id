@@ -25,6 +25,7 @@ export * from "./majik-universal-id.js";
 
 // ── MUID v1 binary protocol ─────────────────────────────────────────────────
 export * from "./core/muid/constants.js";
+export * from "./core/muid/input.js";
 export type * from "./core/muid/types.js";
 export * from "./core/muid/cbor.js";
 export * from "./core/muid/cbor-wire.js";

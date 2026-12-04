@@ -33,6 +33,7 @@
  */
 
 import { MajikSignature } from "@majikah/majik-signature";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type {
   MajikSignatureJSON,
   VerificationResult,
@@ -78,8 +79,24 @@ import type {
   RotationReason,
 } from "./core/schema.js";
 import type { MUIDCompactSignatureJSON, MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "./core/muid/types.js";
-import { signingKeyToCBOR } from "./core/muid/cbor-wire.js";
-import { MUID_KEY_SET_VERSION } from "./core/muid/constants.js";
+import { envelopeToCBOR, signingKeyToCBOR } from "./core/muid/cbor-wire.js";
+import {
+  MAX_MUID_IDENTITY_FIELD_CHARS,
+  MAX_MUID_IDENTITY_SIGNATURE_BYTES,
+  MUID_ED25519_PUBLIC_KEY_BYTES,
+  MUID_ED25519_SIGNATURE_BYTES,
+  MUID_FINGERPRINT_BYTES,
+  MUID_ML_DSA_87_PUBLIC_KEY_BYTES,
+  MUID_ML_DSA_87_SIGNATURE_BYTES,
+  MUID_SHA256_BYTES,
+  MUID_X25519_PUBLIC_KEY_BYTES,
+  MUID_KEY_SET_VERSION,
+} from "./core/muid/constants.js";
+import {
+  assertSafeJSONInput,
+  assertSafeJSONString,
+  decodeCanonicalBase64JSON,
+} from "./core/muid/input.js";
 import { MajikUniversalIDMUID } from "./majik-universal-id-muid.js";
 
 import type {
@@ -773,8 +790,24 @@ export class MajikUniversalID {
     options?: FromJSONOptions,
   ): Promise<MajikUniversalID> {
     try {
-      const raw: MajikUniversalIDJSON =
-        typeof json === "string" ? JSON.parse(json) : json;
+      let raw: MajikUniversalIDJSON;
+      if (typeof json === "string") {
+        assertSafeJSONString(json, "MajikUniversalID JSON");
+        try {
+          raw = JSON.parse(json) as MajikUniversalIDJSON;
+        } catch (error) {
+          throw new MajikUniversalIDDeserializationError(
+            "MajikUniversalID JSON is malformed.",
+            error,
+          );
+        }
+      } else {
+        raw = json;
+      }
+
+      // Object inputs are also untrusted: reject deep, cyclic, accessor-backed,
+      // exotic-prototype and oversized graphs before cloning or hashing them.
+      assertSafeJSONInput(raw, "MajikUniversalID JSON");
 
       const data: MajikUniversalIDJSON = {
         ...raw,
@@ -812,7 +845,8 @@ export class MajikUniversalID {
     } catch (err) {
       if (err instanceof MajikUniversalIDError) throw err;
       throw new MajikUniversalIDDeserializationError(
-        "Failed to parse MajikUniversalID from JSON",
+        "Failed to parse MajikUniversalID from JSON" +
+          (err instanceof Error ? ": " + err.message : ""),
         err,
       );
     }
@@ -827,15 +861,19 @@ export class MajikUniversalID {
     options?: FromJSONOptions,
   ): Promise<MajikUniversalID> {
     try {
-      assertNonEmptyString(b64, "base64 string");
+      const decoded = decodeCanonicalBase64JSON(
+        b64,
+        "MajikUniversalID Base64",
+      );
       return MajikUniversalID.fromJSON(
-        base64ToObject<MajikUniversalIDJSON>(b64),
+        decoded as MajikUniversalIDJSON,
         options,
       );
     } catch (err) {
       if (err instanceof MajikUniversalIDError) throw err;
       throw new MajikUniversalIDDeserializationError(
-        "Failed to deserialize MajikUniversalID from base64",
+        "Failed to deserialize MajikUniversalID from base64" +
+          (err instanceof Error ? ": " + err.message : ""),
         err,
       );
     }
@@ -852,20 +890,41 @@ export class MajikUniversalID {
     options?: FromJSONOptions,
   ): Promise<MajikUniversalID> {
     try {
-      if (
-        !bundle ||
-        typeof bundle !== "object" ||
-        bundle.version !== 1 ||
-        !bundle.compact ||
-        typeof bundle.compact !== "object" ||
-        bundle.compact.compact_version !== 1
-      ) {
+      if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) {
         throw new MajikUniversalIDDeserializationError(
           "Unsupported or malformed MajikUniversalID bundle.",
         );
       }
-
-      const compact = bundle.compact;
+      const bundlePrototype = Object.getPrototypeOf(bundle);
+      if (bundlePrototype !== Object.prototype && bundlePrototype !== null) {
+        throw new MajikUniversalIDDeserializationError(
+          "MajikUniversalID bundle must be a plain object.",
+        );
+      }
+      const bundleDescriptors = Object.getOwnPropertyDescriptors(bundle);
+      for (const key of Reflect.ownKeys(bundleDescriptors)) {
+        if (typeof key !== "string" || !["version", "compact", "muid"].includes(key)) {
+          throw new MajikUniversalIDDeserializationError(
+            "MajikUniversalID bundle contains unsupported fields.",
+          );
+        }
+        const descriptor = bundleDescriptors[key];
+        if (!descriptor.enumerable || !("value" in descriptor)) {
+          throw new MajikUniversalIDDeserializationError(
+            "MajikUniversalID bundle fields must be enumerable data properties.",
+          );
+        }
+      }
+      const bundleVersion = bundleDescriptors.version?.value;
+      const compact = bundleDescriptors.compact?.value as MajikUniversalIDCompactJSON;
+      const muidInput = bundleDescriptors.muid?.value as MajikUniversalIDBundle["muid"];
+      if (bundleVersion !== 1 || !compact || typeof compact !== "object" ||
+          Array.isArray(compact) || compact.compact_version !== 1) {
+        throw new MajikUniversalIDDeserializationError(
+          "Unsupported or malformed MajikUniversalID bundle.",
+        );
+      }
+      assertSafeJSONInput(compact, "MajikUniversalID compact projection");
       if (compact.identity_version !== 1 && compact.identity_version !== 2) {
         throw new MajikUniversalIDDeserializationError(
           "Compact identity_version must be 1 or 2.",
@@ -876,7 +935,7 @@ export class MajikUniversalID {
         typeof compact.metadata !== "object" ||
         !compact.metadata.private ||
         compact.metadata.private.encrypted !== true ||
-        Object.prototype.hasOwnProperty.call(compact.metadata.private, "envelope")
+        Object.keys(compact.metadata.private).some((key) => key !== "encrypted")
       ) {
         throw new MajikUniversalIDDeserializationError(
           "Compact metadata.private must contain only encrypted: true; the envelope belongs in the .muid artifact.",
@@ -893,7 +952,16 @@ export class MajikUniversalID {
         );
       }
 
-      const artifact = await MajikUniversalIDMUID.from(bundle.muid);
+      if (
+        !(muidInput instanceof Uint8Array) &&
+        !(muidInput instanceof ArrayBuffer) &&
+        !(typeof Blob !== "undefined" && muidInput instanceof Blob)
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          "MajikUniversalID bundle muid must be Blob, Uint8Array or ArrayBuffer.",
+        );
+      }
+      const artifact = await MajikUniversalIDMUID.from(muidInput);
       const document = artifact.toJSON();
       if (document.id !== compact.id) {
         throw new MajikUniversalIDIntegrityError(
@@ -2867,97 +2935,282 @@ export class MajikUniversalID {
   private static _validateJSON(
     data: unknown,
   ): asserts data is MajikUniversalIDJSON {
-    if (!data || typeof data !== "object") {
+    assertSafeJSONInput(data, "MajikUniversalID JSON");
+    const d = data as Record<string, unknown>;
+
+    const asRecord = (value: unknown, path: string): Record<string, unknown> => {
+      if (
+        value === null ||
+        typeof value !== "object" ||
+        Array.isArray(value) ||
+        (Object.getPrototypeOf(value) !== Object.prototype &&
+          Object.getPrototypeOf(value) !== null)
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " must be a plain object.",
+        );
+      }
+      return value as Record<string, unknown>;
+    };
+
+    const text = (value: unknown, path: string, max = MAX_MUID_IDENTITY_FIELD_CHARS): string => {
+      if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > max ||
+        /[\u0000-\u001f\u007f]/.test(value)
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " must be a non-empty bounded string without control characters.",
+        );
+      }
+      return value;
+    };
+
+    const bytes = (value: unknown, path: string, expected: number): Uint8Array => {
+      if (typeof value !== "string" || value.length !== Math.ceil(expected / 3) * 4) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " must be canonical Base64 for " + expected + " bytes.",
+        );
+      }
+      let decoded: Uint8Array;
+      try {
+        decoded = base64ToBytes(value);
+      } catch (error) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " is not valid Base64.",
+          error,
+        );
+      }
+      if (decoded.byteLength !== expected || bytesToBase64(decoded) !== value) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " must be canonical Base64 for " + expected + " bytes.",
+        );
+      }
+      return decoded;
+    };
+
+    const timestamp = (value: unknown, path: string): string => {
+      const result = text(value, path, 64);
+      if (
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(result) ||
+        Number.isNaN(Date.parse(result))
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          path + " must be a valid ISO 8601 timestamp.",
+        );
+      }
+      return result;
+    };
+
+    text(d.id, "id");
+    text(d.user_id, "user_id");
+    text(d.account_id, "account_id");
+    if (d.username !== null && d.username !== undefined) {
+      text(d.username, "username", 256);
+    }
+    if (
+      typeof d.hash !== "string" ||
+      d.hash.length === 0 ||
+      d.hash.length > 128
+    ) {
       throw new MajikUniversalIDDeserializationError(
-        "JSON must be a non-null object",
+        "hash must be a non-empty string no longer than 128 characters.",
       );
     }
-    const d = data as Record<string, unknown>;
-    for (const field of [
-      "id",
-      "user_id",
-      "account_id",
-      "public_key",
-      "hash",
-      "timestamp",
-    ]) {
-      if (!d[field] || typeof d[field] !== "string") {
+    timestamp(d.timestamp, "timestamp");
+    timestamp(d.last_update, "last_update");
+
+    const signingKey = asRecord(d.signing_key, "signing_key");
+    bytes(signingKey.fingerprint, "signing_key.fingerprint", MUID_FINGERPRINT_BYTES);
+    bytes(signingKey.x25519_public_key, "signing_key.x25519_public_key", MUID_X25519_PUBLIC_KEY_BYTES);
+    bytes(signingKey.ed_public_key, "signing_key.ed_public_key", MUID_ED25519_PUBLIC_KEY_BYTES);
+    bytes(signingKey.ml_kem_public_key, "signing_key.ml_kem_public_key", 1184);
+    bytes(signingKey.ml_dsa_public_key, "signing_key.ml_dsa_public_key", MUID_ML_DSA_87_PUBLIC_KEY_BYTES);
+    if (
+      signingKey.kdf_version !== 1 &&
+      signingKey.kdf_version !== 2
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "signing_key.kdf_version must be 1 or 2.",
+      );
+    }
+    timestamp(signingKey.registered_at, "signing_key.registered_at");
+
+    bytes(d.public_key, "public_key", MUID_X25519_PUBLIC_KEY_BYTES);
+    if (d.public_key !== signingKey.x25519_public_key) {
+      throw new MajikUniversalIDDeserializationError(
+        "public_key must match signing_key.x25519_public_key.",
+      );
+    }
+    const derivedFingerprint = bytesToBase64(
+      sha256(base64ToBytes(signingKey.x25519_public_key as string)),
+    );
+    if (derivedFingerprint !== signingKey.fingerprint) {
+      throw new MajikUniversalIDDeserializationError(
+        "signing_key.fingerprint must be the SHA-256 fingerprint of signing_key.x25519_public_key.",
+      );
+    }
+
+    const meta = asRecord(d.metadata, "metadata");
+    const privateInfo = asRecord(meta.private, "metadata.private");
+    if (privateInfo.encrypted !== true) {
+      throw new MajikUniversalIDDeserializationError(
+        "metadata.private must be encrypted; plaintext private info is never accepted.",
+      );
+    }
+    if (privateInfo.rehydrated !== undefined) {
+      throw new MajikUniversalIDDeserializationError(
+        "metadata.private.rehydrated is in-memory only and must not be supplied to fromJSON().",
+      );
+    }
+    for (const key of Object.keys(privateInfo)) {
+      if (!["encrypted", "envelope", "rehydrated"].includes(key)) {
         throw new MajikUniversalIDDeserializationError(
-          `Missing or invalid required field: '${field}'`,
+          "metadata.private contains an unsupported field: " + key,
         );
       }
     }
-    if (!d["metadata"] || typeof d["metadata"] !== "object") {
-      throw new MajikUniversalIDDeserializationError(
-        "Missing or invalid 'metadata' field",
-      );
-    }
-    const meta = d["metadata"] as Record<string, unknown>;
-    if (!meta["private"] || typeof meta["private"] !== "object") {
-      throw new MajikUniversalIDDeserializationError(
-        "Missing or invalid 'metadata.private' field",
-      );
-    }
-    const priv = meta["private"] as Record<string, unknown>;
-    if (priv["encrypted"] !== true) {
-      throw new MajikUniversalIDDeserializationError(
-        "metadata.private must be an EncryptedPrivateInfo. " +
-          "Plaintext private info is never stored or accepted on load.",
-      );
-    }
 
-    const diditTier = (meta["didit"] as Record<string, unknown> | undefined)?.[
-      "tier"
-    ];
+    const didit = meta.didit === undefined
+      ? undefined
+      : asRecord(meta.didit, "metadata.didit");
+    const diditTier = didit?.tier;
     const envelopeRequired = diditTier !== IDTier.PENDING_REVERIFICATION;
-
     if (
       envelopeRequired &&
-      (typeof priv["envelope"] !== "object" || !priv["envelope"])
+      (privateInfo.envelope === null ||
+        typeof privateInfo.envelope !== "object" ||
+        Array.isArray(privateInfo.envelope))
     ) {
       throw new MajikUniversalIDDeserializationError(
-        "metadata.private.envelope is missing. It is required for every tier " +
-          "except PENDING_REVERIFICATION (immediately after a key rotation, " +
-          "before reverification rebuilds it).",
+        "metadata.private.envelope is missing. It is required for every tier except PENDING_REVERIFICATION.",
       );
     }
-    if (!envelopeRequired && priv["envelope"] !== undefined) {
+    if (!envelopeRequired && privateInfo.envelope !== undefined) {
       throw new MajikUniversalIDDeserializationError(
-        "metadata.private.envelope must be absent while tier is " +
-          "PENDING_REVERIFICATION — private info has not been rebuilt yet.",
+        "metadata.private.envelope must be absent while tier is PENDING_REVERIFICATION.",
       );
     }
-    if (!d["signature"] || typeof d["signature"] !== "object") {
-      throw new MajikUniversalIDDeserializationError(
-        "Missing or invalid 'signature' field",
-      );
+    if (privateInfo.envelope !== undefined) {
+      const envelope = asRecord(privateInfo.envelope, "metadata.private.envelope");
+      if (envelope.plaintext !== undefined) {
+        throw new MajikUniversalIDDeserializationError(
+          "metadata.private.envelope.plaintext is forbidden; only encrypted envelope data may be persisted.",
+        );
+      }
+      try {
+        const normalizedEnvelope = envelopeToCBOR(
+          envelope as unknown as MajikEnvelopeJSON,
+        );
+        if (bytesToBase64(normalizedEnvelope.fingerprint) !== signingKey.fingerprint) {
+          throw new TypeError("private-info envelope fingerprint does not match signing_key");
+        }
+      } catch (error) {
+        throw new MajikUniversalIDDeserializationError(
+          "metadata.private.envelope is malformed or exceeds supported limits.",
+          error,
+        );
+      }
     }
+
+    const signature = asRecord(d.signature, "signature");
     if (
-      !d["signing_key"] ||
-      typeof d["signing_key"] !== "object" ||
-      typeof (d["signing_key"] as Record<string, unknown>)["fingerprint"] !==
-        "string"
+      signature.algorithm !== SignatureAlgorithm.HYBRID_ED25519_ML_DSA_87
     ) {
       throw new MajikUniversalIDDeserializationError(
-        "Missing or invalid 'signing_key' — a MajikUniversalID requires exactly one bound MajikKey",
+        "signature.algorithm must be the supported hybrid identity algorithm.",
+      );
+    }
+    bytes(signature.signer_fingerprint, "signature.signer_fingerprint", MUID_FINGERPRINT_BYTES);
+    bytes(signature.signer_ed_public_key, "signature.signer_ed_public_key", MUID_ED25519_PUBLIC_KEY_BYTES);
+    bytes(signature.signer_ml_dsa_public_key, "signature.signer_ml_dsa_public_key", MUID_ML_DSA_87_PUBLIC_KEY_BYTES);
+    bytes(signature.content_hash, "signature.content_hash", MUID_SHA256_BYTES);
+    bytes(signature.ed_signature, "signature.ed_signature", MUID_ED25519_SIGNATURE_BYTES);
+    bytes(signature.ml_dsa_signature, "signature.ml_dsa_signature", MUID_ML_DSA_87_SIGNATURE_BYTES);
+    timestamp(signature.signed_at, "signature.signed_at");
+    if (
+      signature.signer_fingerprint !== signingKey.fingerprint ||
+      signature.signer_ed_public_key !== signingKey.ed_public_key ||
+      signature.signer_ml_dsa_public_key !== signingKey.ml_dsa_public_key
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "Identity signature signer keys must match the bound signing_key bundle.",
       );
     }
 
-    const identityVersion = d["identity_version"] ?? 1;
+    if (
+      !Array.isArray(signature.signed_fields) ||
+      signature.signed_fields.length === 0 ||
+      signature.signed_fields.length > 16
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "signature.signed_fields must contain between 1 and 16 entries.",
+      );
+    }
+    const signedFields = signature.signed_fields.map((field, index) =>
+      text(field, "signature.signed_fields[" + index + "]", 64),
+    );
+    if (new Set(signedFields).size !== signedFields.length) {
+      throw new MajikUniversalIDDeserializationError(
+        "signature.signed_fields must not contain duplicates.",
+      );
+    }
+
+    const serializedEnvelope = signature.serialized_envelope;
+    const maxSignatureBase64Chars = Math.ceil(
+      (MAX_MUID_IDENTITY_SIGNATURE_BYTES * 4) / 3,
+    ) + 4;
+    if (
+      typeof serializedEnvelope !== "string" ||
+      serializedEnvelope.length === 0 ||
+      serializedEnvelope.length > maxSignatureBase64Chars
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "signature.serialized_envelope exceeds the maximum supported size.",
+      );
+    }
+    let embedded: unknown;
+    try {
+      embedded = decodeCanonicalBase64JSON(
+        serializedEnvelope,
+        "signature.serialized_envelope",
+        MAX_MUID_IDENTITY_SIGNATURE_BYTES,
+      );
+    } catch (error) {
+      throw new MajikUniversalIDDeserializationError(
+        "Failed to parse signature.serialized_envelope: value is malformed.",
+        error,
+      );
+    }
+    const embeddedSignature = asRecord(
+      embedded,
+      "signature.serialized_envelope",
+    );
+    if (
+      embeddedSignature.version !== 1 ||
+      embeddedSignature.signerId !== signature.signer_fingerprint ||
+      embeddedSignature.signerEdPublicKey !== signature.signer_ed_public_key ||
+      embeddedSignature.signerMlDsaPublicKey !== signature.signer_ml_dsa_public_key ||
+      embeddedSignature.contentHash !== signature.content_hash ||
+      embeddedSignature.edSignature !== signature.ed_signature ||
+      embeddedSignature.mlDsaSignature !== signature.ml_dsa_signature ||
+      embeddedSignature.timestamp !== signature.signed_at
+    ) {
+      throw new MajikUniversalIDDeserializationError(
+        "signature.serialized_envelope does not match the legacy signature projection.",
+      );
+    }
+
+    const identityVersion = d.identity_version ?? 1;
     if (identityVersion !== 1 && identityVersion !== 2) {
       throw new MajikUniversalIDDeserializationError(
-        "identity_version must be 1 or 2",
+        "identity_version must be 1 or 2.",
       );
     }
 
     if (identityVersion === 2) {
-      if (!d["signing_key_set"] || typeof d["signing_key_set"] !== "object") {
-        throw new MajikUniversalIDDeserializationError(
-          "MUID v2 requires signing_key_set.",
-        );
-      }
-
-      const keySet = d["signing_key_set"] as MUIDSigningKeyJSON;
+      const keySet = d.signing_key_set as MUIDSigningKeyJSON;
       let normalized: ReturnType<typeof signingKeyToCBOR>;
       try {
         normalized = signingKeyToCBOR(keySet);
@@ -2968,7 +3221,6 @@ export class MajikUniversalID {
         );
       }
 
-      const legacyBundle = d["signing_key"] as MajikKeyPublicBundle;
       const core = new Map(
         normalized.keys.map((entry) => [
           entry.id,
@@ -2976,12 +3228,11 @@ export class MajikUniversalID {
         ]),
       );
       if (
-        keySet.fingerprint !== legacyBundle.fingerprint ||
-        core.get("classic:x25519") !== legacyBundle.x25519_public_key ||
-        core.get("classic:ed25519") !== legacyBundle.ed_public_key ||
-        core.get("pq:ml-kem-768") !== legacyBundle.ml_kem_public_key ||
-        core.get("pq:ml-dsa-87") !== legacyBundle.ml_dsa_public_key ||
-        d["public_key"] !== legacyBundle.x25519_public_key
+        keySet.fingerprint !== signingKey.fingerprint ||
+        core.get("classic:x25519") !== signingKey.x25519_public_key ||
+        core.get("classic:ed25519") !== signingKey.ed_public_key ||
+        core.get("pq:ml-kem-768") !== signingKey.ml_kem_public_key ||
+        core.get("pq:ml-dsa-87") !== signingKey.ml_dsa_public_key
       ) {
         throw new MajikUniversalIDDeserializationError(
           "MUID v2 key set does not match its legacy compatibility key projection.",
