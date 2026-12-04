@@ -1,3 +1,4 @@
+import type { MUIDSigningKeyJSON } from "./muid/types.js";
 /**
  * src/core/types.ts
  *
@@ -140,6 +141,10 @@ export interface UniversalIDValidationResult {
  * Alias of MajikID for clarity at the class boundary.
  */
 export interface MajikUniversalIDJSON {
+  /** Missing means a legacy v1 identity. */
+  identity_version?: 1 | 2;
+  /** Versioned, namespaced public key set committed by v2 identity hashes. */
+  signing_key_set?: MUIDSigningKeyJSON;
   id: string;
   user_id: string;
   account_id: string;

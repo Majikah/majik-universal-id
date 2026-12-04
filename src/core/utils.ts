@@ -46,6 +46,7 @@ import {
   DocumentType,
   Gender,
 } from "./enums.js";
+import type { MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "./muid/types.js";
 
 import type {
   MajikID,
@@ -164,7 +165,294 @@ export function computeIDHash(
   return computeSHA3_512(canonical);
 }
 
+/**
+ * Append an unsigned 32-bit big-endian length followed by the bytes.
+ * Used by the v2 canonical identity construction to avoid delimiter ambiguity.
+ */
+function appendLengthPrefixed(
+  target: Uint8Array[],
+  value: Uint8Array,
+): void {
+  if (value.byteLength > 0xffffffff) {
+    throw new TypeError("MUID canonical field exceeds the uint32 length limit");
+  }
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, value.byteLength, false);
+  target.push(length, value);
+}
+
+function appendUint32(target: Uint8Array[], value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new TypeError("MUID canonical integer must be an unsigned uint32");
+  }
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, value, false);
+  target.push(bytes);
+}
+
+function concatCanonicalBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const length = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function compareByteArrays(a: Uint8Array, b: Uint8Array): number {
+  const length = Math.min(a.byteLength, b.byteLength);
+  for (let i = 0; i < length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.byteLength - b.byteLength;
+}
+
+/**
+ * Canonical, domain-separated digest of the encrypted MajikEnvelope payload.
+ *
+ * This deliberately does not hash JSON.stringify() or CBOR map bytes. Each
+ * field is encoded explicitly and length-prefixed, so map insertion order and
+ * runtime-specific object serialization cannot alter the commitment.
+ */
+export function computeMUIDPrivateInfoHash(
+  envelope?: MUIDPrivateInfoJSON,
+): SHA3_512Hash {
+  const chunks: Uint8Array[] = [
+    new TextEncoder().encode("majik-universal-id-private-info-v1:"),
+  ];
+
+  if (!envelope) {
+    chunks.push(new Uint8Array([0]));
+    return computeSHA3_512Bytes(concatCanonicalBytes(chunks));
+  }
+
+  if (envelope.version !== 3) {
+    throw new TypeError("MUID v2 private information must use MajikEnvelope v3");
+  }
+
+  const envelopeRecord = envelope as unknown as Record<string, unknown>;
+  for (const field of Object.keys(envelopeRecord)) {
+    if (!["version", "fingerprint", "payload", "plaintext"].includes(field)) {
+      throw new TypeError("MUID private-info envelope contains unsupported field: " + field);
+    }
+  }
+  // MajikEnvelope.toJSON() currently emits an own plaintext property whose
+  // value is undefined for an encrypted envelope. That empty compatibility
+  // field is tolerated; any actual plaintext value is forbidden.
+  if (envelopeRecord.plaintext !== undefined) {
+    throw new TypeError("MUID private-info envelope must not contain plaintext");
+  }
+
+  const payloadRecord = envelope.payload as unknown as Record<string, unknown>;
+  const hasSinglePayload = Object.prototype.hasOwnProperty.call(
+    payloadRecord,
+    "mlKemCipherText",
+  );
+  const hasGroupPayload = Object.prototype.hasOwnProperty.call(
+    payloadRecord,
+    "keys",
+  );
+  if (hasSinglePayload === hasGroupPayload) {
+    throw new TypeError("MUID private-info envelope payload discriminator is invalid");
+  }
+  const allowedPayloadFields = hasSinglePayload
+    ? ["iv", "ciphertext", "mlKemCipherText"]
+    : ["iv", "ciphertext", "keys"];
+  for (const field of Object.keys(payloadRecord)) {
+    if (!allowedPayloadFields.includes(field)) {
+      throw new TypeError("MUID private-info payload contains unsupported field: " + field);
+    }
+  }
+
+  chunks.push(new Uint8Array([1]));
+  const fingerprint = base64ToBytes(envelope.fingerprint);
+  if (fingerprint.byteLength !== 32) {
+    throw new TypeError("MUID private-info fingerprint must be 32 bytes");
+  }
+  appendLengthPrefixed(chunks, fingerprint);
+  chunks.push(new Uint8Array([ "mlKemCipherText" in envelope.payload ? 1 : 2 ]));
+
+  const iv = base64ToBytes(envelope.payload.iv);
+  if (iv.byteLength !== 12) {
+    throw new TypeError("MUID private-info IV must be 12 bytes");
+  }
+  appendLengthPrefixed(chunks, iv);
+
+  const ciphertext = base64ToBytes(envelope.payload.ciphertext);
+  if (ciphertext.byteLength < 16) {
+    throw new TypeError("MUID private-info ciphertext must include an AES-GCM tag");
+  }
+  appendLengthPrefixed(chunks, ciphertext);
+
+  if ("mlKemCipherText" in envelope.payload) {
+    const kemCiphertext = base64ToBytes(envelope.payload.mlKemCipherText);
+    if (kemCiphertext.byteLength !== 1088) {
+      throw new TypeError("MUID private-info ML-KEM-768 ciphertext must be 1,088 bytes");
+    }
+    appendLengthPrefixed(chunks, kemCiphertext);
+  } else {
+    const recipients = envelope.payload.keys.map((entry) => {
+      const recipient = entry as unknown as Record<string, unknown>;
+      for (const field of Object.keys(recipient)) {
+        if (!["fingerprint", "mlKemCipherText", "encryptedAesKey"].includes(field)) {
+          throw new TypeError("MUID group recipient contains unsupported field: " + field);
+        }
+      }
+      return {
+        fingerprint: base64ToBytes(entry.fingerprint),
+        mlKemCipherText: base64ToBytes(entry.mlKemCipherText),
+        encryptedAesKey: base64ToBytes(entry.encryptedAesKey),
+      };
+    }).sort((a, b) => compareByteArrays(a.fingerprint, b.fingerprint));
+
+    if (recipients.length === 0 || recipients.length > 128) {
+      throw new TypeError("MUID group envelope must contain between 1 and 128 recipients");
+    }
+    for (let i = 0; i < recipients.length; i++) {
+      const recipient = recipients[i];
+      if (recipient.fingerprint.byteLength !== 32) {
+        throw new TypeError("MUID envelope recipient fingerprint must be 32 bytes");
+      }
+      if (i > 0 && compareByteArrays(recipients[i - 1].fingerprint, recipient.fingerprint) === 0) {
+        throw new TypeError("MUID group envelope contains duplicate recipient fingerprints");
+      }
+      if (recipient.mlKemCipherText.byteLength !== 1088) {
+        throw new TypeError("MUID group recipient ML-KEM-768 ciphertext must be 1,088 bytes");
+      }
+      if (recipient.encryptedAesKey.byteLength !== 32) {
+        throw new TypeError("MUID group encrypted AES key must be 32 bytes");
+      }
+    }
+
+    appendUint32(chunks, recipients.length);
+    for (const recipient of recipients) {
+      appendLengthPrefixed(chunks, recipient.fingerprint);
+      appendLengthPrefixed(chunks, recipient.mlKemCipherText);
+      appendLengthPrefixed(chunks, recipient.encryptedAesKey);
+    }
+  }
+
+  return computeSHA3_512Bytes(concatCanonicalBytes(chunks));
+}
+
+/**
+ * Compute the v2 MUID identity hash over identity coordinates, every
+ * namespaced public key and the encrypted-private-info commitment.
+ *
+ * Key entries are sorted by their identifier and length-prefixed. Unknown
+ * future identifiers are included as opaque public-key material; this hash
+ * function does not claim that an unknown algorithm is usable or trusted.
+ */
+export function computeMUIDIdentityHashV2(
+  id: string,
+  user_id: string,
+  timestamp: ISODateTime,
+  signingKeySet: MUIDSigningKeyJSON,
+  privateInfo?: MUIDPrivateInfoJSON,
+): SHA3_512Hash {
+  if (signingKeySet.version !== 1) {
+    throw new TypeError("Unsupported MUID key-set schema version");
+  }
+  if (!id || !user_id || !timestamp) {
+    throw new TypeError("MUID v2 identity coordinates must be non-empty");
+  }
+  if (
+    privateInfo &&
+    privateInfo.fingerprint !== signingKeySet.fingerprint
+  ) {
+    throw new TypeError(
+      "MUID private-info fingerprint must match the active key-set fingerprint",
+    );
+  }
+  if (!Number.isSafeInteger(signingKeySet.keysVersion) || signingKeySet.keysVersion < 1) {
+    throw new TypeError("MUID keysVersion must be a positive safe integer");
+  }
+
+  const fingerprint = base64ToBytes(signingKeySet.fingerprint);
+  if (fingerprint.byteLength !== 32) {
+    throw new TypeError("MUID key-set fingerprint must be 32 bytes");
+  }
+  if (!Array.isArray(signingKeySet.keys) || signingKeySet.keys.length === 0 || signingKeySet.keys.length > 64) {
+    throw new TypeError("MUID key set must contain between 1 and 64 keys");
+  }
+
+  const entries = signingKeySet.keys.map((entry) => ({
+    id: entry.id,
+    idBytes: new TextEncoder().encode(entry.id),
+    publicKey: base64ToBytes(entry.publicKey),
+  })).sort((a, b) => {
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  });
+
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (!/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/.test(entry.id)) {
+      throw new TypeError("MUID key identifiers must use family:name namespacing");
+    }
+    if (seen.has(entry.id)) {
+      throw new TypeError("MUID key set contains duplicate identifier: " + entry.id);
+    }
+    seen.add(entry.id);
+    if (entry.publicKey.byteLength === 0 || entry.publicKey.byteLength > 16 * 1024) {
+      throw new TypeError("MUID public key has an invalid byte length: " + entry.id);
+    }
+  }
+
+  const chunks: Uint8Array[] = [
+    new TextEncoder().encode("majik-universal-id-identity-v2:"),
+  ];
+  appendLengthPrefixed(chunks, new TextEncoder().encode(id));
+  appendLengthPrefixed(chunks, new TextEncoder().encode(user_id));
+  appendLengthPrefixed(chunks, new TextEncoder().encode(timestamp));
+  appendLengthPrefixed(chunks, fingerprint);
+  appendUint32(chunks, signingKeySet.keysVersion);
+  appendUint32(chunks, entries.length);
+
+  for (const entry of entries) {
+    appendLengthPrefixed(chunks, entry.idBytes);
+    appendLengthPrefixed(chunks, entry.publicKey);
+  }
+
+  appendLengthPrefixed(
+    chunks,
+    base64HexToBytes(computeMUIDPrivateInfoHash(privateInfo)),
+  );
+
+  return computeSHA3_512Bytes(concatCanonicalBytes(chunks));
+}
+
+function base64HexToBytes(hex: string): Uint8Array {
+  if (hex.length !== 128 || !/^[0-9a-f]{128}$/.test(hex)) {
+    throw new TypeError("MUID private-info hash must be a 64-byte SHA3-512 hex digest");
+  }
+  const bytes = new Uint8Array(64);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+/** Version-aware hash verification. Legacy v1 hashing remains byte-for-byte unchanged. */
 export function verifyIDHash(record: MajikID): boolean {
+  if (record.identity_version === 2) {
+    if (!record.signing_key_set) return false;
+    try {
+      return computeMUIDIdentityHashV2(
+        record.id,
+        record.user_id,
+        record.timestamp,
+        record.signing_key_set,
+        record.metadata.private.envelope,
+      ) === record.hash;
+    } catch {
+      return false;
+    }
+  }
+
   const k = record.signing_key;
   if (!k) return false;
   const expected = computeIDHash(record.id, record.user_id, record.timestamp, {

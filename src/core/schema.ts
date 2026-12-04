@@ -1,3 +1,4 @@
+import type { MUIDSigningKeyJSON } from "./muid/types.js";
 /**
  * src/core/schema.ts
  *
@@ -497,6 +498,10 @@ export interface MajikIDSettings {
 // ─────────────────────────────────────────────
 
 export interface MajikID {
+  /** Identity hashing/signing protocol generation. Missing means legacy v1. */
+  identity_version?: 1 | 2;
+  /** Extensible public key set used by MUID v2 hashing and attestations. */
+  signing_key_set?: MUIDSigningKeyJSON;
   id: string;
   user_id: string;
   username: string | null;
@@ -588,6 +593,10 @@ export interface ResolvedSignerPublicKeys {
 // ─────────────────────────────────────────────
 
 export interface MajikUniversalIDData {
+  /** Identity hashing/signing protocol generation. Missing means legacy v1. */
+  identity_version?: 1 | 2;
+  /** Extensible public key set used by MUID v2 hashing and attestations. */
+  signing_key_set?: MUIDSigningKeyJSON;
   id: string;
   user_id: string;
   username: string | null;
