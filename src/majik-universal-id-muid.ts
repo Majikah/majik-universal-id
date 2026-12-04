@@ -194,3 +194,10 @@ export class MajikUniversalIDMUID {
     return MUID_MEDIA_TYPE;
   }
 }
+
+
+// Freeze static methods
+Object.freeze(MajikUniversalIDMUID);
+
+// Freeze instance methods
+Object.freeze(MajikUniversalIDMUID.prototype);
