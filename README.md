@@ -11,6 +11,41 @@ This release establishes the MUID v1 binary container and CBOR payload format, t
 > **License:** Apache-2.0
 
 ---
+## Table of Contents
+- [Majik Universal ID](#majik-universal-id)
+  - [Table of Contents](#table-of-contents)
+  - [What it provides](#what-it-provides)
+  - [Architecture at a glance](#architecture-at-a-glance)
+  - [Installation](#installation)
+  - [Core concepts](#core-concepts)
+    - [Identity versions](#identity-versions)
+    - [Key binding and fingerprint](#key-binding-and-fingerprint)
+    - [Private information](#private-information)
+  - [Quick start](#quick-start)
+  - [Recommended persistence: compact row + private artifact](#recommended-persistence-compact-row--private-artifact)
+    - [1. Create the bundle](#1-create-the-bundle)
+    - [2. Reconstruct and verify](#2-reconstruct-and-verify)
+  - [Full JSON and Base64 compatibility](#full-json-and-base64-compatibility)
+  - [Working with private information](#working-with-private-information)
+  - [Signing and verification](#signing-and-verification)
+    - [Sign content](#sign-content)
+    - [Verify content](#verify-content)
+    - [Sign and verify files](#sign-and-verify-files)
+  - [Key rotation](#key-rotation)
+  - [Verification state and mutability](#verification-state-and-mutability)
+  - [The `.muid` binary format](#the-muid-binary-format)
+    - [Low-level artifact API](#low-level-artifact-api)
+  - [Validation and security boundaries](#validation-and-security-boundaries)
+  - [API reference](#api-reference)
+  - [Compatibility and versioning](#compatibility-and-versioning)
+  - [Related packages](#related-packages)
+  - [Contributing](#contributing)
+  - [License](#license)
+  - [Author](#author)
+  - [Contact](#contact)
+
+
+---
 
 ## What it provides
 
