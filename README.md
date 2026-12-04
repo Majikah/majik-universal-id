@@ -1,9 +1,6 @@
 # Majik Universal ID
 
-[![npm version](https://img.shields.io/npm/v/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id)
-[![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/license/apache-2-0)
-[![TypeScript](https://img.shields.io/badge/TypeScript-supported-blue)](https://www.typescriptlang.org/)
+[![npm version](https://img.shields.io/npm/v/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/license/apache-2-0) [![TypeScript](https://img.shields.io/badge/TypeScript-supported-blue)](https://www.typescriptlang.org/)
 
 **Majik Universal ID (MUID) 1.0** is the first major release of Majikah's cryptographically anchored identity SDK. It provides a portable identity model bound to a Majik Key, hybrid identity attestation, encrypted private information, and a versioned binary artifact for compact persistence and transfer.
 
