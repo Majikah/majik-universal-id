@@ -44,6 +44,9 @@ export type { DiditMapperResult } from "./didit/schema.js";
 // FACTORY OPTIONS
 // ─────────────────────────────────────────────
 
+/**
+ * Options required to create a MajikUniversalID, including account scope and optional locale or schema version.
+ */
 export interface CreateUniversalIDOptions {
   /** account_id of the Majikah tenant. Required. */
   account_id: string;
@@ -59,6 +62,9 @@ export interface CreateUniversalIDOptions {
 // VERIFICATION RESULTS
 // ─────────────────────────────────────────────
 
+/**
+ * Result of verifying content against the identity's current or historical signing keys.
+ */
 export interface ContentVerificationResult {
   valid: boolean;
   signer_fingerprint: string;
@@ -71,6 +77,9 @@ export interface ContentVerificationResult {
   trust_level?: SignatureTrustLevel;
 }
 
+/**
+ * File-verification result, including the content-verification outcome and format handler.
+ */
 export interface FileVerificationResult extends ContentVerificationResult {
   /** Which embed handler processed the file (e.g. "PDF", "WAV") */
   handler?: string;
@@ -80,6 +89,9 @@ export interface FileVerificationResult extends ContentVerificationResult {
 // WEBHOOK PROCESSING
 // ─────────────────────────────────────────────
 
+/**
+ * Result returned by the optional verification webhook-mapping adapter. Production webhook authentication and authoritative decision retrieval are handled by the server integration.
+ */
 export interface WebhookProcessResult {
   success: boolean;
   session_id: string;
@@ -112,6 +124,9 @@ export type UserSyncAction =
 // AUDIT / VALIDATION
 // ─────────────────────────────────────────────
 
+/**
+ * Audit entry describing a signature operation, its content metadata, signer, and outcome.
+ */
 export interface SignatureAuditEntry {
   verification_id: string;
   signature_record_id: string;
@@ -126,6 +141,9 @@ export interface SignatureAuditEntry {
   context?: string;
 }
 
+/**
+ * Detailed result of validating an in-memory identity, including validity, errors, and warnings.
+ */
 export interface UniversalIDValidationResult {
   is_valid: boolean;
   errors: string[];
