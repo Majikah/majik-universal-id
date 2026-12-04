@@ -36,3 +36,22 @@ export const MUID_ENVELOPE_IV_BYTES = 12;
 export const MUID_ML_KEM_768_CIPHERTEXT_BYTES = 1088;
 export const MUID_ENCRYPTED_AES_KEY_BYTES = 32;
 export const MUID_AES_GCM_TAG_BYTES = 16;
+
+/** Maximum UTF-8 JSON compatibility input accepted by fromJSON/fromBase64. */
+export const MAX_MUID_JSON_BYTES = 24 * 1024 * 1024;
+/** Maximum object-graph depth accepted for untrusted JSON input. */
+export const MAX_MUID_JSON_DEPTH = 32;
+/** Maximum visited JSON values accepted before schema validation. */
+export const MAX_MUID_JSON_NODES = 100_000;
+/** Maximum CBOR nesting depth accepted by the MUID preflight scanner. */
+export const MAX_MUID_CBOR_DEPTH = 32;
+/** Maximum CBOR data items accepted in one payload. */
+export const MAX_MUID_CBOR_ITEMS = 100_000;
+/** Maximum size of the legacy identity's serialized Majik Signature JSON. */
+export const MAX_MUID_IDENTITY_SIGNATURE_BYTES = 64 * 1024;
+/** Maximum length of identity and user coordinate fields. */
+export const MAX_MUID_IDENTITY_FIELD_CHARS = 256;
+/** Maximum length of advisory content-type metadata. */
+export const MAX_MUID_CONTENT_TYPE_CHARS = 1024;
+/** Maximum length of identity signature timestamp strings. */
+export const MAX_MUID_TIMESTAMP_CHARS = 64;
