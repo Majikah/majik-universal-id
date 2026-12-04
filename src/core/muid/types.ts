@@ -4,12 +4,18 @@
  */
 import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
 
+/**
+ * One namespaced public-key entry in the JSON representation of a MUID document.
+ */
 export interface MUIDPublicKeyEntryJSON {
   id: string;
   /** Base64-encoded raw public key. */
   publicKey: string;
 }
 
+/**
+ * Versioned public-key set included in a MUID document. Its fingerprint binds the set to the Majik Key identity.
+ */
 export interface MUIDSigningKeyJSON {
   version: 1;
   /** Base64-encoded 32-byte SHA-256 fingerprint. */
@@ -18,6 +24,9 @@ export interface MUIDSigningKeyJSON {
   keys: MUIDPublicKeyEntryJSON[];
 }
 
+/**
+ * Compact hybrid Majik Signature attestation in JSON-compatible form.
+ */
 export interface MUIDCompactSignatureJSON {
   v: 1;
   signerId: string;
@@ -35,6 +44,9 @@ export interface MUIDCompactSignatureJSON {
 /** plaintext is deliberately excluded from an artifact's private-info envelope. */
 export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeJSON, "plaintext">;
 
+/**
+ * Logical JSON form of the MUID payload before conversion to CBOR-native byte strings.
+ */
 export interface MajikUniversalIDMUIDDocumentJSON {
   version: 1;
   id: string;
@@ -45,12 +57,18 @@ export interface MajikUniversalIDMUIDDocumentJSON {
 
 // ─── CBOR-native wire structures ────────────────────────────────────────────
 
+/**
+ * Namespaced public-key entry using raw CBOR byte-string key material.
+ */
 export interface MUIDPublicKeyEntryCBOR {
   id: string;
   /** Raw key material, encoded as a CBOR byte string. */
   publicKey: Uint8Array;
 }
 
+/**
+ * CBOR-native representation of a versioned namespaced public-key set.
+ */
 export interface MUIDSigningKeyCBOR {
   version: 1;
   fingerprint: Uint8Array;
@@ -58,6 +76,9 @@ export interface MUIDSigningKeyCBOR {
   keys: MUIDPublicKeyEntryCBOR[];
 }
 
+/**
+ * CBOR-native compact hybrid signature representation.
+ */
 export interface MUIDCompactSignatureCBOR {
   v: 1;
   signerId: Uint8Array;
@@ -73,34 +94,52 @@ export interface MUIDCompactSignatureCBOR {
   sessionContextHash?: Uint8Array;
 }
 
+/**
+ * Single-recipient encrypted envelope payload encoded with CBOR byte strings.
+ */
 export interface MUIDEnvelopeSinglePayloadCBOR {
   iv: Uint8Array;
   ciphertext: Uint8Array;
   mlKemCipherText: Uint8Array;
 }
 
+/**
+ * Recipient-specific wrapped-key entry within a group-encrypted envelope.
+ */
 export interface MUIDEnvelopeGroupKeyCBOR {
   fingerprint: Uint8Array;
   mlKemCipherText: Uint8Array;
   encryptedAesKey: Uint8Array;
 }
 
+/**
+ * Group-recipient envelope payload containing shared ciphertext and per-recipient wrapped keys.
+ */
 export interface MUIDEnvelopeGroupPayloadCBOR {
   iv: Uint8Array;
   ciphertext: Uint8Array;
   keys: MUIDEnvelopeGroupKeyCBOR[];
 }
 
+/**
+ * Union of supported single-recipient and group-recipient MajikEnvelope payload forms.
+ */
 export type MUIDEnvelopePayloadCBOR =
   | MUIDEnvelopeSinglePayloadCBOR
   | MUIDEnvelopeGroupPayloadCBOR;
 
+/**
+ * CBOR-native representation of an encrypted MajikEnvelope v3 value.
+ */
 export interface MUIDEnvelopeCBOR {
   version: 3;
   fingerprint: Uint8Array;
   payload: MUIDEnvelopePayloadCBOR;
 }
 
+/**
+ * Root CBOR-native MUID payload structure.
+ */
 export interface MajikUniversalIDMUIDCBOR {
   version: 1;
   id: string;
