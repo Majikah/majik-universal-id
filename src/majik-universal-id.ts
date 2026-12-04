@@ -39,7 +39,7 @@ import type {
   SignOptions,
   ExpectedSigner,
 } from "@majikah/majik-signature";
-import type { MajikKey } from "@majikah/majik-key";
+import { getAlgorithm, type MajikKey } from "@majikah/majik-key";
 import { base64ToUint8Array, type MajikUser } from "@thezelijah/majik-user";
 import { MajikEnvelope } from "@majikah/majik-envelope";
 import type { MajikRecipient, MajikIdentity } from "@majikah/majik-envelope";
@@ -77,6 +77,9 @@ import type {
   RotationAuthorizedVia,
   RotationReason,
 } from "./core/schema.js";
+import type { MUIDSigningKeyJSON } from "./core/muid/types.js";
+import { signingKeyToCBOR } from "./core/muid/cbor-wire.js";
+import { MUID_KEY_SET_VERSION } from "./core/muid/constants.js";
 
 import type {
   CreateUniversalIDOptions,
@@ -121,6 +124,7 @@ import {
   SCHEMA_VERSION,
   uuidv7,
   computeIDHash,
+  computeMUIDIdentityHashV2,
   verifyIDHash,
   bytesToBase64,
   objectToBase64,
@@ -158,9 +162,9 @@ export class MajikUniversalID {
   #hash: SHA3_512Hash;
 
   #public_key: Base64;
-  // AFTER — rotation is the one sanctioned mutation path; every other write
-  // site continues to treat this as effectively immutable, but the type no
-  // longer lies about that.
+  #identity_version: 1 | 2;
+  #signing_key_set?: MUIDSigningKeyJSON;
+  // Legacy fixed-key projection retained for existing APIs and v1 consumers.
   #signing_key: MajikKeyPublicBundle;
   #user_ref: MajikUserRef;
   #metadata: MajikIDMetadata;
@@ -176,6 +180,13 @@ export class MajikUniversalID {
     this.#username = data.username;
     this.#account_id = data.account_id;
     this.#public_key = data.public_key;
+    this.#identity_version = data.identity_version ?? 1;
+    this.#signing_key_set = data.signing_key_set
+      ? {
+          ...data.signing_key_set,
+          keys: data.signing_key_set.keys.map((entry) => ({ ...entry })),
+        }
+      : undefined;
     this.#signing_key = { ...data.signing_key };
     this.#user_ref = { ...data.user_ref };
     this.#metadata = this._deepCopyMetadata(data.metadata);
@@ -210,6 +221,26 @@ export class MajikUniversalID {
   }
   get publicKey(): Base64 {
     return this.#public_key;
+  }
+
+  /** Hash/signature generation profile; legacy records are version 1. */
+  get identityVersion(): 1 | 2 {
+    return this.#identity_version;
+  }
+
+  /** Defensive copy of the extensible namespaced key set used by v2 identities. */
+  get signingKeySet(): Readonly<MUIDSigningKeyJSON> | undefined {
+    if (!this.#signing_key_set) return undefined;
+    return {
+      ...this.#signing_key_set,
+      keys: this.#signing_key_set.keys.map((entry) => ({ ...entry })),
+    };
+  }
+
+  /** Verify the current identity attestation. Legacy v1 records retain their historical load behavior. */
+  verifyIdentityAttestation(): boolean {
+    if (this.#identity_version !== 2) return false;
+    return MajikUniversalID._verifyIdentityAttestation(this.toJSON());
   }
 
   get mlKey(): Base64 {
@@ -429,15 +460,10 @@ export class MajikUniversalID {
     const id = uuidv7();
     const timestamp = now();
 
-    // Build key bundle BEFORE hash — all 4 public keys are committed into the hash
+    // Preserve the fixed bundle as a compatibility projection while creating
+    // the extensible namespaced key set used by the v2 identity commitment.
     const keyBundle = MajikUniversalID._buildKeyBundle(key, timestamp);
-
-    const hash = computeIDHash(id, user.id, timestamp, {
-      x25519_public_key: keyBundle.x25519_public_key,
-      ed_public_key: keyBundle.ed_public_key,
-      ml_kem_public_key: keyBundle.ml_kem_public_key,
-      ml_dsa_public_key: keyBundle.ml_dsa_public_key,
-    });
+    const keySet = MajikUniversalID._buildKeySet(key);
 
     const userRef = MajikUniversalID._buildUserRef(user, timestamp);
     const publicProfile = MajikUniversalID._buildPublicProfile(user);
@@ -453,6 +479,14 @@ export class MajikUniversalID {
 
     // Attach rehydrated so privateInfo is accessible immediately after create()
     privateField.rehydrated = rawPrivate;
+
+    const hash = computeMUIDIdentityHashV2(
+      id,
+      user.id,
+      timestamp,
+      keySet,
+      privateField.envelope,
+    );
 
     const metadata: MajikIDMetadata = {
       schema_version: options.schema_version ?? SCHEMA_VERSION,
@@ -487,6 +521,8 @@ export class MajikUniversalID {
       username: options?.username || null,
       account_id: options.account_id,
       public_key: key.publicKeyBase64,
+      identity_version: 2,
+      signing_key_set: keySet,
       signing_key: keyBundle,
       user_ref: userRef,
       metadata,
@@ -524,6 +560,15 @@ export class MajikUniversalID {
       timestamp: this.#timestamp,
       last_update: this.#last_update,
       hash: this.#hash,
+      ...(this.#identity_version === 2 && this.#signing_key_set
+        ? {
+            identity_version: 2 as const,
+            signing_key_set: {
+              ...this.#signing_key_set,
+              keys: this.#signing_key_set.keys.map((entry) => ({ ...entry })),
+            },
+          }
+        : {}),
     };
   }
 
@@ -572,8 +617,14 @@ export class MajikUniversalID {
       if (!verifyIDHash(data)) {
         throw new MajikUniversalIDIntegrityError(
           "Integrity hash mismatch — the stored hash does not match the computed hash " +
-            "of id, user_id, timestamp, and public key material. " +
+            "of the identity coordinates, namespaced public key set and private-info commitment. " +
             "The record may have been tampered with.",
+        );
+      }
+
+      if (data.identity_version === 2 && !MajikUniversalID._verifyIdentityAttestation(data)) {
+        throw new MajikUniversalIDIntegrityError(
+          "MUID v2 identity attestation verification failed.",
         );
       }
 
@@ -1370,13 +1421,17 @@ export class MajikUniversalID {
     // ── Recompute the ID integrity hash against the NEW key material ─────────
     // This was previously omitted — #hash stayed frozen at creation-time
     // values, causing verifyIDHash() to fail on every rotated record.
-    const newIDHash = computeIDHash(this.#id, this.#user_id, this.#timestamp, {
-      x25519_public_key: newKeyBundle.x25519_public_key,
-      ed_public_key: newKeyBundle.ed_public_key,
-      ml_kem_public_key: newKeyBundle.ml_kem_public_key,
-      ml_dsa_public_key: newKeyBundle.ml_dsa_public_key,
-    });
+    const newKeySet = MajikUniversalID._buildKeySet(newKey);
+    const newIDHash = computeMUIDIdentityHashV2(
+      this.#id,
+      this.#user_id,
+      this.#timestamp,
+      newKeySet,
+      undefined,
+    );
 
+    this.#identity_version = 2;
+    this.#signing_key_set = newKeySet;
     this.#signing_key = newKeyBundle;
     this.#public_key = newKey.publicKeyBase64;
     this.#hash = newIDHash;
@@ -1469,6 +1524,8 @@ export class MajikUniversalID {
       reason: RotationReason;
       newAccountId: string;
       oldAccountId?: string;
+      /** Optional full namespaced public key set for an extended replacement key. */
+      keySet?: MUIDSigningKeyJSON;
       sign: (
         content: string,
         accountId: string,
@@ -1562,12 +1619,17 @@ export class MajikUniversalID {
       authorizedVia = "old_key_signature";
     }
 
-    const newHash = computeIDHash(this.#id, this.#user_id, this.#timestamp, {
-      x25519_public_key: nextBundle.x25519_public_key,
-      ed_public_key: nextBundle.ed_public_key,
-      ml_kem_public_key: nextBundle.ml_kem_public_key,
-      ml_dsa_public_key: nextBundle.ml_dsa_public_key,
-    });
+    const nextKeySet = MajikUniversalID._buildKeySetFromLegacyBundle(
+      nextBundle,
+      options.keySet,
+    );
+    const newHash = computeMUIDIdentityHashV2(
+      this.#id,
+      this.#user_id,
+      this.#timestamp,
+      nextKeySet,
+      undefined,
+    );
     const canonicalPayload = JSON.stringify({
       id: this.#id,
       user_id: this.#user_id,
@@ -1594,6 +1656,8 @@ export class MajikUniversalID {
     }
 
     // All signing and verification succeeds before mutating the domain model.
+    this.#identity_version = 2;
+    this.#signing_key_set = nextKeySet;
     this.#signing_key = nextBundle;
     this.#public_key = nextBundle.x25519_public_key;
     this.#hash = newHash;
@@ -1842,9 +1906,12 @@ export class MajikUniversalID {
 
     if (!verifyIDHash(this.toJSON())) {
       errors.push(
-        "integrity hash mismatch — hash does not match id, user_id, timestamp, " +
-          "and public key material. Data may be corrupted or tampered with.",
+        "integrity hash mismatch — hash does not match identity coordinates, " +
+          "namespaced public keys and encrypted private-info commitment.",
       );
+    }
+    if (this.#identity_version === 2 && !this.verifyIdentityAttestation()) {
+      errors.push("identity attestation is invalid or does not match the active key set");
     }
 
     if (!this.#signing_key?.fingerprint) {
@@ -2088,6 +2155,133 @@ export class MajikUniversalID {
       kdf_version: (key.kdfVersion ?? 1) as 1 | 2,
       registered_at: registeredAt,
     };
+  }
+
+  private static _buildKeySet(key: MajikKey): MUIDSigningKeyJSON {
+    const keys = key
+      .availableKeys()
+      .filter((id) => getAlgorithm(id)?.kind !== "derived")
+      .map((id) => ({
+        id,
+        publicKey: bytesToBase64(key.getPublicKey(id)),
+      }));
+
+    const keySet: MUIDSigningKeyJSON = {
+      version: 1,
+      fingerprint: key.fingerprint,
+      keysVersion: MUID_KEY_SET_VERSION,
+      keys,
+    };
+
+    // Reuse the protocol validator for core-key presence, key lengths,
+    // duplicate detection and canonical key ordering.
+    const normalized = signingKeyToCBOR(keySet);
+    return {
+      ...keySet,
+      keys: normalized.keys.map((entry) => ({
+        id: entry.id,
+        publicKey: bytesToBase64(entry.publicKey),
+      })),
+    };
+  }
+
+  private static _buildKeySetFromLegacyBundle(
+    bundle: MajikKeyPublicBundle,
+    extended?: MUIDSigningKeyJSON,
+  ): MUIDSigningKeyJSON {
+    const coreKeys = [
+      { id: "classic:x25519", publicKey: bundle.x25519_public_key },
+      { id: "classic:ed25519", publicKey: bundle.ed_public_key },
+      { id: "pq:ml-kem-768", publicKey: bundle.ml_kem_public_key },
+      { id: "pq:ml-dsa-87", publicKey: bundle.ml_dsa_public_key },
+    ];
+
+    const keySet: MUIDSigningKeyJSON = extended
+      ? {
+          ...extended,
+          keys: extended.keys.map((entry) => ({ ...entry })),
+        }
+      : {
+          version: 1,
+          fingerprint: bundle.fingerprint,
+          keysVersion: MUID_KEY_SET_VERSION,
+          keys: coreKeys,
+        };
+
+    if (keySet.fingerprint !== bundle.fingerprint) {
+      throw new MajikUniversalIDKeyError(
+        "Replacement key-set fingerprint does not match the replacement key bundle.",
+      );
+    }
+
+    const normalized = signingKeyToCBOR(keySet);
+    const normalizedKeys = normalized.keys.map((entry) => ({
+      id: entry.id,
+      publicKey: bytesToBase64(entry.publicKey),
+    }));
+    for (const core of coreKeys) {
+      const found = normalizedKeys.find((entry) => entry.id === core.id);
+      if (!found || found.publicKey !== core.publicKey) {
+        throw new MajikUniversalIDKeyError(
+          "Replacement key-set core material does not match signing_key." +
+            " Mismatch: " + core.id,
+        );
+      }
+    }
+
+    return {
+      ...keySet,
+      keys: normalizedKeys,
+    };
+  }
+
+  private static _verifyIdentityAttestation(
+    data: MajikUniversalIDJSON,
+  ): boolean {
+    const keySet = data.signing_key_set;
+    if (!keySet || data.identity_version !== 2) return false;
+
+    try {
+      const normalized = signingKeyToCBOR(keySet);
+      const edKey = normalized.keys.find((entry) => entry.id === "classic:ed25519");
+      const mlDsaKey = normalized.keys.find((entry) => entry.id === "pq:ml-dsa-87");
+      if (!edKey || !mlDsaKey) return false;
+
+      const compactSource = base64ToObject<MajikSignatureJSON>(
+        data.signature.serialized_envelope,
+      );
+
+      // The legacy-shaped signature projection and embedded envelope must
+      // agree before the cryptographic verification result is trusted.
+      if (
+        compactSource.signerId !== keySet.fingerprint ||
+        compactSource.signerEdPublicKey !== bytesToBase64(edKey.publicKey) ||
+        compactSource.signerMlDsaPublicKey !== bytesToBase64(mlDsaKey.publicKey) ||
+        data.signature.signer_fingerprint !== compactSource.signerId ||
+        data.signature.signer_ed_public_key !== compactSource.signerEdPublicKey ||
+        data.signature.signer_ml_dsa_public_key !== compactSource.signerMlDsaPublicKey ||
+        data.signature.content_hash !== compactSource.contentHash ||
+        data.signature.ed_signature !== compactSource.edSignature ||
+        data.signature.ml_dsa_signature !== compactSource.mlDsaSignature
+      ) {
+        return false;
+      }
+
+      const canonicalPayload = JSON.stringify({
+        id: data.id,
+        user_id: data.user_id,
+        timestamp: data.timestamp,
+        hash: data.hash,
+      });
+
+      return MajikSignature.verify(canonicalPayload, compactSource, {
+        signerId: keySet.fingerprint,
+        edPublicKey: edKey.publicKey,
+        mlDsaPublicKey: mlDsaKey.publicKey,
+      }).valid;
+    } catch {
+      return false;
+    }
   }
 
   private static _buildUserRef(
@@ -2388,6 +2582,52 @@ export class MajikUniversalID {
       throw new MajikUniversalIDDeserializationError(
         "Missing or invalid 'signing_key' — a MajikUniversalID requires exactly one bound MajikKey",
       );
+    }
+
+    const identityVersion = d["identity_version"] ?? 1;
+    if (identityVersion !== 1 && identityVersion !== 2) {
+      throw new MajikUniversalIDDeserializationError(
+        "identity_version must be 1 or 2",
+      );
+    }
+
+    if (identityVersion === 2) {
+      if (!d["signing_key_set"] || typeof d["signing_key_set"] !== "object") {
+        throw new MajikUniversalIDDeserializationError(
+          "MUID v2 requires signing_key_set.",
+        );
+      }
+
+      const keySet = d["signing_key_set"] as MUIDSigningKeyJSON;
+      let normalized: ReturnType<typeof signingKeyToCBOR>;
+      try {
+        normalized = signingKeyToCBOR(keySet);
+      } catch (error) {
+        throw new MajikUniversalIDDeserializationError(
+          "MUID v2 signing_key_set is invalid.",
+          error,
+        );
+      }
+
+      const legacyBundle = d["signing_key"] as MajikKeyPublicBundle;
+      const core = new Map(
+        normalized.keys.map((entry) => [
+          entry.id,
+          bytesToBase64(entry.publicKey),
+        ]),
+      );
+      if (
+        keySet.fingerprint !== legacyBundle.fingerprint ||
+        core.get("classic:x25519") !== legacyBundle.x25519_public_key ||
+        core.get("classic:ed25519") !== legacyBundle.ed_public_key ||
+        core.get("pq:ml-kem-768") !== legacyBundle.ml_kem_public_key ||
+        core.get("pq:ml-dsa-87") !== legacyBundle.ml_dsa_public_key ||
+        d["public_key"] !== legacyBundle.x25519_public_key
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          "MUID v2 key set does not match its legacy compatibility key projection.",
+        );
+      }
     }
   }
 }

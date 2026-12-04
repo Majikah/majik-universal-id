@@ -6,6 +6,8 @@ export const MUID_MAGIC = [0x4d, 0x55, 0x49, 0x44] as const; // "MUID"
 export const MUID_MAGIC_LENGTH = MUID_MAGIC.length;
 export const MUID_CONTAINER_VERSION = 1 as const;
 export const MUID_PAYLOAD_VERSION = 1 as const;
+/** Version of the Majik Key namespaced key-set registry contract captured by MUID. */
+export const MUID_KEY_SET_VERSION = 1 as const;
 export const MUID_RESERVED_FLAGS = 0 as const;
 
 /** [magic(4)][container-version(1)][reserved(1)][payload-length(4, BE)][CBOR] */
