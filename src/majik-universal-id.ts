@@ -42,7 +42,7 @@ import type {
 import { getAlgorithm, type MajikKey } from "@majikah/majik-key";
 import { base64ToUint8Array, type MajikUser } from "@thezelijah/majik-user";
 import { MajikEnvelope } from "@majikah/majik-envelope";
-import type { MajikRecipient, MajikIdentity } from "@majikah/majik-envelope";
+import type { MajikEnvelopeJSON, MajikRecipient, MajikIdentity } from "@majikah/majik-envelope";
 
 import {
   IDStatus,
@@ -77,9 +77,10 @@ import type {
   RotationAuthorizedVia,
   RotationReason,
 } from "./core/schema.js";
-import type { MUIDSigningKeyJSON } from "./core/muid/types.js";
+import type { MUIDCompactSignatureJSON, MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "./core/muid/types.js";
 import { signingKeyToCBOR } from "./core/muid/cbor-wire.js";
 import { MUID_KEY_SET_VERSION } from "./core/muid/constants.js";
+import { MajikUniversalIDMUID } from "./majik-universal-id-muid.js";
 
 import type {
   CreateUniversalIDOptions,
@@ -89,6 +90,8 @@ import type {
   UserSyncAction,
   UniversalIDValidationResult,
   MajikUniversalIDJSON,
+  MajikUniversalIDCompactJSON,
+  MajikUniversalIDBundle,
   FromJSONOptions,
   DecryptPrivateResult,
   SharePrivateOptions,
@@ -580,6 +583,173 @@ export class MajikUniversalID {
     }
   }
 
+  /**
+   * Export the database-safe compact projection.
+   *
+   * The projection deliberately omits signing_key, signing_key_set, signature,
+   * and metadata.private.envelope. The omitted cryptographic material is
+   * carried by the companion .muid artifact. metadata.private remains
+   * { encrypted: true }; decrypted rehydrated data is never included.
+   */
+  toCompact(): MajikUniversalIDCompactJSON {
+    const metadata = this._serializeMetadata();
+    return {
+      compact_version: 1,
+      identity_version: this.#identity_version,
+      id: this.#id,
+      user_id: this.#user_id,
+      username: this.#username,
+      account_id: this.#account_id,
+      public_key: this.#public_key,
+      user_ref: JSON.parse(JSON.stringify(this.#user_ref)),
+      metadata: {
+        schema_version: metadata.schema_version,
+        public: JSON.parse(JSON.stringify(metadata.public)),
+        private: { encrypted: true },
+        didit: JSON.parse(JSON.stringify(metadata.didit)),
+        ...(metadata.custom_claims !== undefined
+          ? { custom_claims: JSON.parse(JSON.stringify(metadata.custom_claims)) }
+          : {}),
+        ...(metadata.consent_log !== undefined
+          ? { consent_log: JSON.parse(JSON.stringify(metadata.consent_log)) }
+          : {}),
+      },
+      settings: JSON.parse(JSON.stringify(this.#settings)),
+      timestamp: this.#timestamp,
+      last_update: this.#last_update,
+      hash: this.#hash,
+      signing_key_metadata: {
+        kdf_version: this.#signing_key.kdf_version,
+        registered_at: this.#signing_key.registered_at,
+      },
+    };
+  }
+
+  /**
+   * Build the domain-independent .muid artifact.
+   *
+   * MUID is a structural container, not a trust decision. This method also
+   * checks the in-memory identity hash and hybrid identity attestation before
+   * writing the artifact.
+   */
+  toMUID(): MajikUniversalIDMUID {
+    const record = this.toJSON();
+    const signingKeySet =
+      this.#identity_version === 2
+        ? this.#signing_key_set
+        : MajikUniversalID._buildKeySetFromLegacyBundle(this.#signing_key);
+
+    if (!signingKeySet) {
+      throw new MajikUniversalIDIntegrityError(
+        "MUID v2 identity is missing its namespaced signing key set.",
+      );
+    }
+    if (!verifyIDHash(record)) {
+      throw new MajikUniversalIDIntegrityError(
+        "Cannot export a MUID artifact because the identity integrity hash is invalid.",
+      );
+    }
+
+    // Reuse the same attestation verifier for legacy records by supplying the
+    // key set derived from their fixed-key compatibility projection. This
+    // verifies the original signature without changing the legacy hash.
+    const attestationRecord: MajikUniversalIDJSON = {
+      ...record,
+      identity_version: 2,
+      signing_key_set: signingKeySet,
+    };
+    if (!MajikUniversalID._verifyIdentityAttestation(attestationRecord)) {
+      throw new MajikUniversalIDIntegrityError(
+        "Cannot export a MUID artifact because its hybrid identity attestation is invalid.",
+      );
+    }
+
+    const normalizedKeySet = signingKeyToCBOR(signingKeySet);
+    const keyMap = new Map(
+      normalizedKeySet.keys.map((entry) => [
+        entry.id,
+        bytesToBase64(entry.publicKey),
+      ]),
+    );
+    const signatureJSON = base64ToObject<MajikSignatureJSON>(
+      this.#signature.serialized_envelope,
+    );
+
+    if (
+      signatureJSON.version !== 1 ||
+      signatureJSON.tsa !== undefined ||
+      signatureJSON.signerId !== signingKeySet.fingerprint ||
+      signatureJSON.signerEdPublicKey !== keyMap.get("classic:ed25519") ||
+      signatureJSON.signerMlDsaPublicKey !== keyMap.get("pq:ml-dsa-87") ||
+      this.#signature.algorithm !== SignatureAlgorithm.HYBRID_ED25519_ML_DSA_87 ||
+      JSON.stringify(this.#signature.signed_fields) !==
+        JSON.stringify(["id", "user_id", "timestamp", "hash"]) ||
+      this.#signature.signed_at !== signatureJSON.timestamp ||
+      this.#signature.signer_fingerprint !== signatureJSON.signerId ||
+      this.#signature.signer_ed_public_key !== signatureJSON.signerEdPublicKey ||
+      this.#signature.signer_ml_dsa_public_key !== signatureJSON.signerMlDsaPublicKey ||
+      this.#signature.content_hash !== signatureJSON.contentHash ||
+      this.#signature.ed_signature !== signatureJSON.edSignature ||
+      this.#signature.ml_dsa_signature !== signatureJSON.mlDsaSignature
+    ) {
+      throw new MajikUniversalIDIntegrityError(
+        "Identity signature projection does not match its serialized hybrid signature.",
+      );
+    }
+
+    const compactSignature: MUIDCompactSignatureJSON = {
+      v: 1,
+      signerId: signatureJSON.signerId,
+      contentHash: signatureJSON.contentHash,
+      ...(signatureJSON.contentType !== undefined
+        ? { contentType: signatureJSON.contentType }
+        : {}),
+      timestamp: signatureJSON.timestamp,
+      edSignature: signatureJSON.edSignature,
+      mlDsaSignature: signatureJSON.mlDsaSignature,
+      ...(signatureJSON.allowlistHash !== undefined
+        ? { allowlistHash: signatureJSON.allowlistHash }
+        : {}),
+      ...(signatureJSON.validUntil !== undefined
+        ? { validUntil: signatureJSON.validUntil }
+        : {}),
+      ...(signatureJSON.versionChainHash !== undefined
+        ? { versionChainHash: signatureJSON.versionChainHash }
+        : {}),
+      ...(signatureJSON.sessionContextHash !== undefined
+        ? { sessionContextHash: signatureJSON.sessionContextHash }
+        : {}),
+    };
+
+    const envelope = this.#metadata.private.envelope;
+    return MajikUniversalIDMUID.fromDocument({
+      version: 1,
+      id: this.#id,
+      signing_key: signingKeySet,
+      signature: compactSignature,
+      ...(envelope
+        ? { private_info: envelope as MUIDPrivateInfoJSON }
+        : {}),
+    });
+  }
+
+  /** Return the complete framed .muid file bytes. */
+  toMUIDBytes(): Uint8Array {
+    return this.toMUID().toBytes();
+  }
+
+  /**
+   * Return the two-part persistence bundle. Store compact in the database
+   * and muid as the binary object in private object storage.
+   */
+  toBundle(): MajikUniversalIDBundle {
+    return {
+      version: 1,
+      compact: this.toCompact(),
+      muid: this.toMUIDBytes(),
+    };
+  }
+
   toString(): string {
     return this.toBase64();
   }
@@ -666,6 +836,191 @@ export class MajikUniversalID {
       if (err instanceof MajikUniversalIDError) throw err;
       throw new MajikUniversalIDDeserializationError(
         "Failed to deserialize MajikUniversalID from base64",
+        err,
+      );
+    }
+  }
+
+  /**
+   * Reconstruct a complete identity from its compact database projection and
+   * companion .muid binary artifact. The method cross-checks the identity ID,
+   * bound X25519 key, signature signer and private-envelope state, then checks
+   * the identity hash and hybrid attestation before returning the instance.
+   */
+  static async fromBundle(
+    bundle: MajikUniversalIDBundle,
+    options?: FromJSONOptions,
+  ): Promise<MajikUniversalID> {
+    try {
+      if (
+        !bundle ||
+        typeof bundle !== "object" ||
+        bundle.version !== 1 ||
+        !bundle.compact ||
+        typeof bundle.compact !== "object" ||
+        bundle.compact.compact_version !== 1
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          "Unsupported or malformed MajikUniversalID bundle.",
+        );
+      }
+
+      const compact = bundle.compact;
+      if (compact.identity_version !== 1 && compact.identity_version !== 2) {
+        throw new MajikUniversalIDDeserializationError(
+          "Compact identity_version must be 1 or 2.",
+        );
+      }
+      if (
+        !compact.metadata ||
+        typeof compact.metadata !== "object" ||
+        !compact.metadata.private ||
+        compact.metadata.private.encrypted !== true ||
+        Object.prototype.hasOwnProperty.call(compact.metadata.private, "envelope")
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          "Compact metadata.private must contain only encrypted: true; the envelope belongs in the .muid artifact.",
+        );
+      }
+      if (
+        !compact.signing_key_metadata ||
+        (compact.signing_key_metadata.kdf_version !== 1 &&
+          compact.signing_key_metadata.kdf_version !== 2) ||
+        typeof compact.signing_key_metadata.registered_at !== "string"
+      ) {
+        throw new MajikUniversalIDDeserializationError(
+          "Compact signing_key_metadata is missing or invalid.",
+        );
+      }
+
+      const artifact = await MajikUniversalIDMUID.from(bundle.muid);
+      const document = artifact.toJSON();
+      if (document.id !== compact.id) {
+        throw new MajikUniversalIDIntegrityError(
+          "Compact identity ID does not match the .muid artifact ID.",
+        );
+      }
+
+      const keyMap = new Map(
+        document.signing_key.keys.map((entry) => [entry.id, entry.publicKey]),
+      );
+      const fingerprint = document.signing_key.fingerprint;
+      if (document.signature.signerId !== fingerprint) {
+        throw new MajikUniversalIDIntegrityError(
+          "MUID identity signature signer does not match its key-set fingerprint.",
+        );
+      }
+
+      const x25519 = keyMap.get("classic:x25519");
+      const ed25519 = keyMap.get("classic:ed25519");
+      const mlKem = keyMap.get("pq:ml-kem-768");
+      const mlDsa = keyMap.get("pq:ml-dsa-87");
+      if (!x25519 || !ed25519 || !mlKem || !mlDsa) {
+        throw new MajikUniversalIDDeserializationError(
+          "MUID artifact is missing one or more required core public keys.",
+        );
+      }
+      if (compact.public_key !== x25519) {
+        throw new MajikUniversalIDIntegrityError(
+          "Compact public_key does not match the .muid X25519 public key.",
+        );
+      }
+
+      const signingKey: MajikKeyPublicBundle = {
+        fingerprint,
+        x25519_public_key:
+          x25519 as MajikKeyPublicBundle["x25519_public_key"],
+        ed_public_key: ed25519 as MajikKeyPublicBundle["ed_public_key"],
+        ml_dsa_public_key: mlDsa as MajikKeyPublicBundle["ml_dsa_public_key"],
+        ml_kem_public_key: mlKem as MajikKeyPublicBundle["ml_kem_public_key"],
+        kdf_version: compact.signing_key_metadata.kdf_version,
+        registered_at: normalizeISODateTime(
+          compact.signing_key_metadata.registered_at,
+        ),
+      };
+
+      const compactSignature = document.signature;
+      const signatureJSON: MajikSignatureJSON = {
+        version: 1,
+        signerId: compactSignature.signerId,
+        signerEdPublicKey: ed25519,
+        signerMlDsaPublicKey: mlDsa,
+        contentHash: compactSignature.contentHash,
+        ...(compactSignature.contentType !== undefined
+          ? { contentType: compactSignature.contentType }
+          : {}),
+        timestamp: compactSignature.timestamp,
+        edSignature: compactSignature.edSignature,
+        mlDsaSignature: compactSignature.mlDsaSignature,
+        ...(compactSignature.allowlistHash !== undefined
+          ? { allowlistHash: compactSignature.allowlistHash }
+          : {}),
+        ...(compactSignature.validUntil !== undefined
+          ? { validUntil: compactSignature.validUntil }
+          : {}),
+        ...(compactSignature.versionChainHash !== undefined
+          ? { versionChainHash: compactSignature.versionChainHash }
+          : {}),
+        ...(compactSignature.sessionContextHash !== undefined
+          ? { sessionContextHash: compactSignature.sessionContextHash }
+          : {}),
+      };
+
+      const metadata: MajikIDMetadata = {
+        ...compact.metadata,
+        private: {
+          encrypted: true,
+          ...(document.private_info
+            ? {
+                envelope:
+                  document.private_info as unknown as MajikEnvelopeJSON,
+              }
+            : {}),
+        },
+      };
+
+      const full: MajikUniversalIDJSON = {
+        identity_version: compact.identity_version,
+        id: compact.id,
+        user_id: compact.user_id,
+        username: compact.username,
+        account_id: compact.account_id,
+        public_key: compact.public_key,
+        signing_key: signingKey,
+        user_ref: compact.user_ref,
+        metadata,
+        signature: MajikUniversalID._buildIDSignature(
+          signatureJSON,
+          ["id", "user_id", "timestamp", "hash"],
+        ),
+        settings: compact.settings,
+        timestamp: compact.timestamp,
+        last_update: compact.last_update,
+        hash: compact.hash,
+        ...(compact.identity_version === 2
+          ? { signing_key_set: document.signing_key }
+          : {}),
+      };
+
+      // Verify the binary-carried attestation for both current and legacy
+      // identity hashes. Legacy records retain their v1 hash; the temporary
+      // v2-shaped verifier input is used only for the same signed coordinates.
+      const attestationRecord: MajikUniversalIDJSON = {
+        ...full,
+        identity_version: 2,
+        signing_key_set: document.signing_key,
+      };
+      if (!MajikUniversalID._verifyIdentityAttestation(attestationRecord)) {
+        throw new MajikUniversalIDIntegrityError(
+          "MUID bundle hybrid identity attestation verification failed.",
+        );
+      }
+
+      return await MajikUniversalID.fromJSON(full, options);
+    } catch (err) {
+      if (err instanceof MajikUniversalIDError) throw err;
+      throw new MajikUniversalIDDeserializationError(
+        "Failed to reconstruct MajikUniversalID from its compact bundle.",
         err,
       );
     }

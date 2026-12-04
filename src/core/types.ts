@@ -1,4 +1,4 @@
-import type { MUIDSigningKeyJSON } from "./muid/types.js";
+import type { MUIDFileLike, MUIDSigningKeyJSON } from "./muid/types.js";
 /**
  * src/core/types.ts
  *
@@ -13,6 +13,7 @@ import { DiditStage, IDTier, SignatureVerificationOutcome } from "./enums.js";
 import type {
   Base64,
   MajikKeyPublicBundle,
+  MajikIDMetadata,
   ISODateTime,
   MajikIDSignature,
   MajikIDMetadata,
@@ -172,6 +173,44 @@ export interface MajikUniversalIDJSON {
 // ─────────────────────────────────────────────
 // PRIVATE INFO ENCRYPTION
 // ─────────────────────────────────────────────
+
+/**
+ * Compact persistence projection for a Majik Universal ID.
+ *
+ * Large cryptographic fields and the encrypted private-info envelope live in
+ * the companion .muid artifact. This projection is intentionally incomplete
+ * and must be reconstructed with MajikUniversalID.fromBundle(); it is not a
+ * valid input to fromJSON().
+ */
+export interface MajikUniversalIDCompactJSON {
+  compact_version: 1;
+  identity_version: 1 | 2;
+  id: string;
+  user_id: string;
+  username: string | null;
+  account_id: string;
+  public_key: MajikUniversalIDJSON["public_key"];
+  user_ref: MajikUniversalIDJSON["user_ref"];
+  metadata: Omit<MajikIDMetadata, "private"> & {
+    private: { encrypted: true };
+  };
+  settings: MajikUniversalIDJSON["settings"];
+  timestamp: ISODateTime;
+  last_update: ISODateTime;
+  hash: SHA3_512Hash;
+  /** Non-cryptographic attributes needed to rebuild the legacy key projection. */
+  signing_key_metadata: Pick<MajikKeyPublicBundle, "kdf_version" | "registered_at">;
+}
+
+/**
+ * Split persistence bundle: compact identity JSON for the database and the
+ * complete .muid binary artifact for object storage.
+ */
+export interface MajikUniversalIDBundle {
+  version: 1;
+  compact: MajikUniversalIDCompactJSON;
+  muid: MUIDFileLike;
+}
 
 /**
  * Options for fromJSON() when a decryption key is provided.
