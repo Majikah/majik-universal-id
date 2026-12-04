@@ -195,7 +195,8 @@ function preflightCBOR(bytes: Uint8Array): void {
       return;
     }
 
-    const length = readArgument(additional);
+    const argument = readArgument(additional);
+    const length = argument;
     if (major === 0 || major === 1) return;
 
     if (major === 2 || major === 3) {
@@ -236,7 +237,7 @@ function preflightCBOR(bytes: Uint8Array): void {
     // tags are retained for compatibility with existing MUID artifacts.
     // All other semantic tags remain forbidden in MUID v1.
     if (major === 6) {
-      const tag = readArgument(additional);
+      const tag = argument;
       if (
         tag !== 105 &&
         tag !== 259 &&

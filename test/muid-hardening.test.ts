@@ -317,7 +317,7 @@ describe("MajikUniversalID JSON ingress hardening and legacy compatibility", () 
       MajikUniversalID.fromJSON(" ".repeat(MAX_MUID_JSON_BYTES + 1)),
     ).rejects.toThrow();
 
-    const nested = "{" + '"nested":'.repeat(40) + "null" + "}".repeat(40);
+    const nested = '{ "nested":'.repeat(40) + "null" + "}".repeat(40);
     await expect(MajikUniversalID.fromJSON(nested)).rejects.toThrow(
       /nesting depth/i,
     );
