@@ -281,6 +281,14 @@ function preflightCBOR(bytes: Uint8Array): void {
   }
 }
 
+/**
+ * Encode a validated logical value as one bounded CBOR data item.
+ *
+ * The encoder rejects unsupported object graphs and enforces payload, depth, and item-count limits.
+ *
+ * @param value - JSON-like or CBOR-native value to encode.
+ * @returns Encoded CBOR payload bytes.
+ */
 export function encodeMUIDCBOR(value: unknown): Uint8Array {
   assertSafeCBORValue(value);
   const encoded = Uint8Array.from(encode(value));

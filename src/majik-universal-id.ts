@@ -169,6 +169,14 @@ import {
 // MAJIK UNIVERSAL ID
 // ─────────────────────────────────────────────
 
+/**
+ * Represents a Majik Universal ID bound to one account scope and a cryptographic Majik Key identity.
+ *
+ * The domain model owns identity integrity, hybrid attestation, encrypted private-information state, verification metadata, consent records, and key-generation history. Instances are created or reconstructed through the static factory methods.
+ *
+ * @remarks
+ * A parsed `.muid` container is not itself a trusted identity. Use `fromBundle()` to reconstruct and verify a domain object from its compact record and binary artifact.
+ */
 export class MajikUniversalID {
   // ── Private fields (ES2022 private — inaccessible at runtime) ────────────
 
@@ -221,24 +229,45 @@ export class MajikUniversalID {
   // GETTERS — Identity
   // ═══════════════════════════════════════════
 
+/**
+ * Unique identifier for this Majik Universal ID record.
+ */
   get id(): string {
     return this.#id;
   }
+/**
+ * Identifier of the MajikUser account associated with this identity.
+ */
   get userId(): string {
     return this.#user_id;
   }
 
+/**
+ * Current public username associated with this identity, or `null` when unset.
+ */
   get username(): string | null {
     return this.#username;
   }
 
+/**
+ * Update the public username while the identity is mutable.
+ *
+ * @param value - New username, or `null` to clear it.
+ * @throws {MajikUniversalIDImmutableError} If the identity is verified and immutable.
+ */
   set username(value: string | null) {
     this.#username = value;
   }
 
+/**
+ * Tenant or account identifier that scopes this identity.
+ */
   get accountId(): string {
     return this.#account_id;
   }
+/**
+ * Base64-encoded X25519 public key bound to this identity.
+ */
   get publicKey(): Base64 {
     return this.#public_key;
   }
@@ -257,22 +286,42 @@ export class MajikUniversalID {
     };
   }
 
-  /** Verify the current identity attestation. Legacy v1 records retain their historical load behavior. */
+    /**
+   * Verify the hybrid identity attestation for an identity v2 record.
+   *
+   * Legacy v1 identities predate this attestation profile and return false
+   * from this method; their original integrity hash is still checked through
+   * the legacy v1 verification path.
+   *
+   * @returns True only when the current v2 identity attestation verifies.
+   */
   verifyIdentityAttestation(): boolean {
     if (this.#identity_version !== 2) return false;
     return MajikUniversalID._verifyIdentityAttestation(this.toJSON());
   }
 
+/**
+ * Base64-encoded ML-KEM-768 public key used for private-information encryption.
+ */
   get mlKey(): Base64 {
     return this.#signing_key.ml_kem_public_key;
   }
 
+/**
+ * Version-aware SHA3-512 identity integrity digest.
+ */
   get hash(): SHA3_512Hash {
     return this.#hash;
   }
+/**
+ * ISO 8601 timestamp at which this identity was created.
+ */
   get timestamp(): ISODateTime {
     return this.#timestamp;
   }
+/**
+ * ISO 8601 timestamp of the most recent identity mutation.
+ */
   get lastUpdate(): ISODateTime {
     return this.#last_update;
   }
@@ -281,15 +330,27 @@ export class MajikUniversalID {
   // GETTERS — Verification State
   // ═══════════════════════════════════════════
 
+/**
+ * Current identity verification tier derived from its verification state.
+ */
   get tier(): IDTier {
     return this.#metadata.didit.tier;
   }
+/**
+ * Current lifecycle status of the identity's verification state.
+ */
   get status(): IDStatus {
     return this.#metadata.didit.status;
   }
+/**
+ * Whether the identity has reached any tier above `UNVERIFIED`.
+ */
   get isVerified(): boolean {
     return this.tier !== IDTier.UNVERIFIED;
   }
+/**
+ * Whether the identity has reached the `TRUSTED` verification tier.
+ */
   get isTrusted(): boolean {
     return this.tier === IDTier.TRUSTED;
   }
@@ -307,22 +368,34 @@ export class MajikUniversalID {
     return this.tier === IDTier.UNVERIFIED;
   }
 
+/**
+ * Whether the post-verification revocation lock is currently active.
+ */
   get isVerificationLocked(): boolean {
     const v = this.verifiedAt;
     return v ? isVerificationLocked(v) : false;
   }
 
+/**
+ * Number of days remaining in the verification revocation lock; zero when the lock has expired.
+ */
   get verificationLockDaysRemaining(): number {
     const v = this.verifiedAt;
     return v ? verificationLockDaysRemaining(v) : 0;
   }
 
+/**
+ * Whether the linked user is currently restricted according to the synchronized user reference.
+ */
   get isRestricted(): boolean {
     if (!this.#user_ref.is_restricted) return false;
     if (!this.#user_ref.restricted_until) return true;
     return new Date() < new Date(this.#user_ref.restricted_until);
   }
 
+/**
+ * Compact summary of the current verification tier, passed stages, and lock state.
+ */
   get verificationSummary(): MajikIDVerificationSummary {
     const didit = this.#metadata.didit;
     return {
@@ -351,6 +424,12 @@ export class MajikUniversalID {
     };
   }
 
+/**
+ * Clear the username from the identity and its public profile.
+ *
+ * @returns This instance, for fluent updates.
+ * @throws {MajikUniversalIDImmutableError} If the identity is immutable.
+ */
   clearUsername(): this {
     this.#username = null;
     return this;
@@ -394,9 +473,15 @@ export class MajikUniversalID {
   get signingKey(): Readonly<MajikKeyPublicBundle> {
     return { ...this.#signing_key };
   }
+/**
+ * Read-only snapshot of the linked MajikUser account reference.
+ */
   get userRef(): Readonly<MajikUserRef> {
     return { ...this.#user_ref };
   }
+/**
+ * Read-only identity settings, including privacy, security, notification, locale, and timezone preferences.
+ */
   get settings(): Readonly<MajikIDSettings> {
     return JSON.parse(JSON.stringify(this.#settings));
   }
@@ -592,6 +677,13 @@ export class MajikUniversalID {
     };
   }
 
+/**
+ * Serialize the full compatibility JSON representation as Base64-encoded UTF-8 JSON.
+ *
+ * Prefer `toBundle()` for split compact-row and `.muid` persistence.
+ *
+ * @returns Base64-encoded full identity JSON.
+ */
   toBase64(): Base64 {
     try {
       return objectToBase64(this.toJSON());
@@ -750,14 +842,28 @@ export class MajikUniversalID {
     });
   }
 
-  /** Return the complete framed .muid file bytes. */
+    /**
+   * Export the complete framed binary artifact for this identity.
+   *
+   * The artifact is generated only after toMUID() verifies the in-memory
+   * identity integrity hash and hybrid identity attestation.
+   *
+   * @returns A new Uint8Array containing the complete MUID container.
+   * @throws {MajikUniversalIDIntegrityError} If the identity hash or attestation is invalid.
+   */
   toMUIDBytes(): Uint8Array {
     return this.toMUID().toBytes();
   }
 
-  /**
-   * Return the two-part persistence bundle. Store compact in the database
-   * and muid as the binary object in private object storage.
+    /**
+   * Export the recommended split-persistence representation.
+   *
+   * Store compact as the queryable database record and muid as the
+   * corresponding binary object in private, access-controlled object storage.
+   * Keep the two values together as one logical identity record.
+   *
+   * @returns A versioned bundle containing the compact JSON projection and MUID bytes.
+   * @throws {MajikUniversalIDIntegrityError} If the identity cannot be safely exported.
    */
   toBundle(): MajikUniversalIDBundle {
     return {
@@ -767,6 +873,11 @@ export class MajikUniversalID {
     };
   }
 
+/**
+ * Return the full-record Base64 representation of this identity.
+ *
+ * @returns The same value produced by `toBase64()`.
+ */
   toString(): string {
     return this.toBase64();
   }
@@ -775,15 +886,20 @@ export class MajikUniversalID {
   // DESERIALIZATION
   // ═══════════════════════════════════════════
 
-  /**
-   * Reconstruct a MajikUniversalID from its JSON representation.
-   * Validates structure and integrity hash on load.
+    /**
+   * Reconstruct a complete identity from its full JSON compatibility record.
    *
-   * @param json    - The serialized MajikID JSON (object or string)
-   * @param options - Optionally provide { key } to attempt decryption of
-   *                  private info on load. All failures are silently swallowed —
-   *                  private info remains encrypted-only if decryption fails.
-   *                  Call decryptPrivate(key) afterwards to retry explicitly.
+   * The input is preflighted and schema-validated before the version-aware
+   * integrity hash is checked. Identity v2 records also have their hybrid
+   * identity attestation verified. When a key is supplied, private-info
+   * decryption is attempted after reconstruction; a decryption failure leaves
+   * the identity locked and does not invalidate an otherwise valid record.
+   *
+   * @param json - Full identity JSON as an object or serialized JSON string.
+   * @param options - Optional key for an in-memory private-info decryption attempt.
+   * @returns The reconstructed identity.
+   * @throws {MajikUniversalIDDeserializationError} If the input is malformed or unsupported.
+   * @throws {MajikUniversalIDIntegrityError} If the identity hash or v2 attestation is invalid.
    */
   static async fromJSON(
     json: MajikUniversalIDJSON | string,
@@ -852,9 +968,17 @@ export class MajikUniversalID {
     }
   }
 
-  /**
-   * Reconstruct from a base64-serialized string.
-   * Optionally provide { key } for silent private info decryption.
+    /**
+   * Reconstruct a full identity from its Base64-encoded JSON compatibility form.
+   *
+   * The decoded input follows the same preflight, validation, integrity, and
+   * optional decryption behavior as fromJSON().
+   *
+   * @param b64 - Canonical Base64-encoded UTF-8 identity JSON.
+   * @param options - Optional key for an in-memory private-info decryption attempt.
+   * @returns The reconstructed identity.
+   * @throws {MajikUniversalIDDeserializationError} If Base64 or the decoded JSON is invalid.
+   * @throws {MajikUniversalIDIntegrityError} If the identity integrity check fails.
    */
   static async fromBase64(
     b64: Base64,
@@ -879,11 +1003,19 @@ export class MajikUniversalID {
     }
   }
 
-  /**
-   * Reconstruct a complete identity from its compact database projection and
-   * companion .muid binary artifact. The method cross-checks the identity ID,
-   * bound X25519 key, signature signer and private-envelope state, then checks
-   * the identity hash and hybrid attestation before returning the instance.
+    /**
+   * Reconstruct and cryptographically validate an identity from its split bundle.
+   *
+   * The compact projection and binary artifact are treated as untrusted input.
+   * This method parses the artifact, cross-checks the identity ID, public keys,
+   * signer fingerprint, private-envelope state, and compatibility projections,
+   * then verifies the identity integrity hash and hybrid attestation.
+   *
+   * @param bundle - Versioned compact projection and companion MUID bytes.
+   * @param options - Optional key for an in-memory private-info decryption attempt.
+   * @returns A reconstructed domain identity after the bundle checks succeed.
+   * @throws {MajikUniversalIDDeserializationError} If the bundle is malformed or mismatched.
+   * @throws {MajikUniversalIDIntegrityError} If the reconstructed identity is not cryptographically valid.
    */
   static async fromBundle(
     bundle: MajikUniversalIDBundle,
@@ -1241,10 +1373,19 @@ export class MajikUniversalID {
   // (requires isMutable — verified identities cannot add new signatures)
   // ═══════════════════════════════════════════
 
-  /**
-   * Sign arbitrary content and store the record on this identity.
-   * The key must match the bound signing_key fingerprint.
-   * REQUIRES: isMutable === true and key must not be locked.
+    /**
+   * Create a hybrid signature over arbitrary content using the identity's bound key.
+   *
+   * The operation requires a mutable, unrestricted identity and an unlocked
+   * MajikKey whose fingerprint matches the identity's active signing key.
+   *
+   * @param content - UTF-8 text or raw bytes to sign.
+   * @param key - Unlocked bound MajikKey.
+   * @param options - Optional Majik Signature metadata and content-type settings.
+   * @returns The created MajikSignature.
+   * @throws {MajikUniversalIDImmutableError} If the identity is not mutable.
+   * @throws {MajikUniversalIDSigningError} If the key is locked or signing fails.
+   * @throws {MajikUniversalIDKeyNotFoundError} If the key is not bound to this identity.
    */
   async signContent(
     content: Uint8Array | string,
@@ -1275,10 +1416,19 @@ export class MajikUniversalID {
     }
   }
 
-  /**
-   * Sign a file and embed the signature into it.
-   * The key must match the bound signing_key fingerprint.
-   * REQUIRES: isMutable === true and key must not be locked.
+    /**
+   * Sign a file and embed its hybrid signature using the identity's bound key.
+   *
+   * The operation requires a mutable, unrestricted identity and an unlocked
+   * MajikKey whose fingerprint matches the active identity key.
+   *
+   * @param file - File contents to sign.
+   * @param key - Unlocked bound MajikKey.
+   * @param options - Optional content type, timestamp, MIME type, and label.
+   * @returns The signed Blob, signature object, selected handler, and MIME type.
+   * @throws {MajikUniversalIDImmutableError} If the identity is not mutable.
+   * @throws {MajikUniversalIDSigningError} If the key is locked or file signing fails.
+   * @throws {MajikUniversalIDKeyNotFoundError} If the key is not bound to this identity.
    */
   async signFile(
     file: Blob,
@@ -1324,9 +1474,19 @@ export class MajikUniversalID {
   // (read-only — no mutable requirement)
   // ═══════════════════════════════════════════
 
-  /**
-   * Verify that content was signed by the key bound to this identity.
-   * Verifies both Ed25519 AND ML-DSA-87 — both must pass.
+    /**
+   * Verify a hybrid signature against this identity's active or historical keys.
+   *
+   * Both Ed25519 and ML-DSA-87 verification must pass. When a signer does not
+   * match the active key, supply the authoritative key-generation history to
+   * determine whether the signature belongs to a prior identity generation
+   * and whether its signing timestamp falls within that generation's lifetime.
+   *
+   * @param content - Original UTF-8 text or bytes that were signed.
+   * @param signature - MajikSignature instance, JSON representation, or serialized signature.
+   * @param context - Optional caller-provided verification context label.
+   * @param keyHistory - Optional identity key-generation ledger for historical signer resolution.
+   * @returns A structured validity result, including signer registration and trust level.
    */
   verifyContent(
     content: Uint8Array | string,
@@ -1466,14 +1626,18 @@ export class MajikUniversalID {
     }
   }
 
-  /**
-   * Verify a file's embedded MajikSignature against this identity — checks
-   * both the current bound key and, if a generation ledger is supplied, any
-   * historical key this identity has ever rotated through.
+    /**
+   * Verify the embedded Majik Signature in a file against this identity.
    *
-   * @param keyHistory - Optional generation ledger (see verifyContent). Without
-   *   it, only the current bound key is checked — a signature made with a
-   *   since-rotated key reports signer_registered: false, not an error.
+   * The active key is checked first. When key history is supplied, historical
+   * generations are also considered and the signature timestamp is checked
+   * against the generation's activation and deactivation interval.
+   *
+   * @param file - File containing an embedded Majik Signature.
+   * @param context - Optional caller-provided verification context label.
+   * @param keyHistory - Optional authoritative key-generation ledger. Without it,
+   *   only the current bound key can be resolved.
+   * @returns A structured file-verification result including the selected handler.
    */
   async verifyFile(
     file: Blob,
@@ -1625,7 +1789,18 @@ export class MajikUniversalID {
     }
   }
 
-  /** Convenience wrapper for verifying signed text strings. */
+    /**
+   * Convenience wrapper for verifying UTF-8 text content.
+   *
+   * This delegates to verifyContent() and preserves its active-key and
+   * historical-key resolution behavior.
+   *
+   * @param text - Original text that was signed.
+   * @param signature - MajikSignature instance, JSON representation, or serialized signature.
+   * @param context - Optional caller-provided verification context label.
+   * @param keyHistory - Optional authoritative key-generation ledger.
+   * @returns The structured content-verification result.
+   */
   verifyText(
     text: string,
     signature: MajikSignatureJSON | string,
@@ -2130,7 +2305,17 @@ export class MajikUniversalID {
   // USER REF SYNC
   // ═══════════════════════════════════════════
 
-  /** Sync user_ref from an updated MajikUser. REQUIRES: isMutable. */
+    /**
+   * Refresh the identity's synchronized user reference from a MajikUser.
+   *
+   * This updates account snapshot fields only; it does not change the bound
+   * cryptographic keys or identity owner.
+   *
+   * @param user - Updated MajikUser with the same account ID as the identity.
+   * @returns This instance, for fluent updates.
+   * @throws {MajikUniversalIDImmutableError} If the identity is verified.
+   * @throws {MajikUniversalIDValidationError} If the supplied user belongs to another account.
+   */
   syncUserRef(user: MajikUser): this {
     this._assertMutable("user_ref");
     assertDefined(user, "user");
@@ -2147,7 +2332,14 @@ export class MajikUniversalID {
     return this;
   }
 
-  /** Update display name in user_ref and public profile. REQUIRES: isMutable. */
+    /**
+   * Update the display name in the synchronized user reference and public profile.
+   *
+   * @param displayName - New non-empty display name.
+   * @returns This instance, for fluent updates.
+   * @throws {MajikUniversalIDImmutableError} If the identity is verified.
+   * @throws {MajikUniversalIDValidationError} If the value is empty or invalid.
+   */
   updateDisplayName(displayName: string): this {
     this._assertMutable("display_name");
     assertNonEmptyString(displayName, "displayName");
@@ -2164,7 +2356,16 @@ export class MajikUniversalID {
   // SETTINGS
   // ═══════════════════════════════════════════
 
-  /** Update settings. REQUIRES: isMutable. */
+    /**
+   * Apply a partial update to the identity's settings.
+   *
+   * Only the supplied settings fields are changed; unspecified settings are
+   * retained.
+   *
+   * @param updates - Partial notification, privacy, security, locale, or timezone settings.
+   * @returns This instance, for fluent updates.
+   * @throws {MajikUniversalIDImmutableError} If the identity is verified.
+   */
   updateSettings(updates: Partial<MajikIDSettings>): this {
     this._assertMutable("settings");
     this.#settings = {
@@ -2185,7 +2386,18 @@ export class MajikUniversalID {
   // CONSENT
   // ═══════════════════════════════════════════
 
-  /** Record a consent grant. REQUIRES: isMutable. */
+    /**
+   * Record a consent grant for a recipient and one or more data scopes.
+   *
+   * The grant is appended to the identity's consent history.
+   *
+   * @param grantedTo - Recipient or organization receiving the consent.
+   * @param scopes - Data scopes covered by the grant; must not be empty.
+   * @param expiresAt - Optional ISO 8601 expiry timestamp.
+   * @returns This instance, for fluent updates.
+   * @throws {MajikUniversalIDImmutableError} If the identity is verified.
+   * @throws {MajikUniversalIDValidationError} If the recipient or scopes are invalid.
+   */
   grantConsent(
     grantedTo: string,
     scopes: string[],
@@ -2218,7 +2430,16 @@ export class MajikUniversalID {
     return this;
   }
 
-  /** Revoke a consent grant by ID. REQUIRES: isMutable. */
+    /**
+   * Revoke an active consent entry by its identifier.
+   *
+   * The existing consent record is retained and marked inactive for auditability.
+   *
+   * @param consentId - Identifier of the consent entry to revoke.
+   * @returns This instance, for fluent updates.
+   * @throws {MajikUniversalIDImmutableError} If the identity is verified.
+   * @throws {MajikUniversalIDValidationError} If the consent entry does not exist.
+   */
   revokeConsent(consentId: string): this {
     this._assertMutable("consent");
     assertNonEmptyString(consentId, "consentId");
@@ -2243,10 +2464,21 @@ export class MajikUniversalID {
     return this;
   }
 
+/**
+ * Return the consent entries that are currently active.
+ *
+ * @returns A new array containing active consent entries.
+ */
   getActiveConsents(): ConsentEntry[] {
     return (this.#metadata.consent_log ?? []).filter((c) => c.is_active);
   }
 
+/**
+ * Build a Majik Envelope recipient descriptor from this identity's bound public encryption key.
+ *
+ * @returns Recipient metadata suitable for envelope encryption.
+ * @throws {MajikUniversalIDKeyError} If no usable ML-KEM public key is available.
+ */
   buildMajikRecipient(): MajikRecipient {
     if (!this?.signingKey?.ml_kem_public_key?.trim())
       throw new MajikUniversalIDKeyNotFoundError(
@@ -2266,6 +2498,11 @@ export class MajikUniversalID {
     };
   }
 
+/**
+ * Build the expected-signer descriptor for signature verification against this identity's bound signing keys.
+ *
+ * @returns Expected signer metadata suitable for Majik Signature verification.
+ */
   buildExpectedSigner(): ExpectedSigner {
     if (
       !this.signingKey?.ed_public_key?.trim() ||
@@ -2286,7 +2523,15 @@ export class MajikUniversalID {
   // PUBLIC VIEWS
   // ═══════════════════════════════════════════
 
-  /** Returns a public-safe projection — no private info, no signature records. */
+    /**
+   * Build a public-safe projection of this identity.
+   *
+   * The result omits private personal information and internal signature/audit
+   * material. Applications must still apply their own field-level disclosure
+   * and authorization policies before publishing the projection.
+   *
+   * @returns A public identity view suitable for controlled profile display.
+   */
   toPublicView(): MajikIDPublicView {
     return {
       id: this.#id,
@@ -2316,6 +2561,11 @@ export class MajikUniversalID {
   // VALIDATION
   // ═══════════════════════════════════════════
 
+/**
+ * Run structural, state, key-binding, integrity-hash, and v2 hybrid-attestation checks on this in-memory identity.
+ *
+ * @returns A result containing validity, errors, and warnings. This does not contact a server or establish account authorization.
+ */
   validate(): UniversalIDValidationResult {
     const errors: string[] = [];
     const warnings: string[] = [];

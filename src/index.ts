@@ -1,3 +1,9 @@
+/**
+ * Public entry point for the Majik Universal ID SDK.
+ *
+ * Re-exports the domain model, schema and result types, error classes,
+ * utility helpers, and versioned MUID binary protocol adapters.
+ */
 // ── Errors ──────────────────────────────────────────────────────────────────
 export * from "./core/errors.js";
 

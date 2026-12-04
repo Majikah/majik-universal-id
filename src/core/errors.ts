@@ -9,6 +9,9 @@
 // BASE
 // ─────────────────────────────────────────────
 
+/**
+ * Base error class for failures raised by the Majik Universal ID SDK.
+ */
 export class MajikUniversalIDError extends Error {
   readonly code: string;
   readonly cause?: unknown;
@@ -151,6 +154,9 @@ export class MajikUniversalIDPrivateInfoEncryptionError extends MajikUniversalID
 }
 
 // core/errors.ts
+/**
+ * Thrown when private information is not yet available for the identity's current lifecycle state.
+ */
 export class MajikUniversalIDPrivateInfoNotYetAvailableError extends MajikUniversalIDError {
   constructor() {
     super(
@@ -257,6 +263,9 @@ export class MajikUniversalIDVerificationLockedError extends MajikUniversalIDErr
   }
 }
 
+/**
+ * Thrown when a key rotation is attempted before the applicable cooldown has elapsed.
+ */
 export class MajikUniversalIDRotationCooldownError extends MajikUniversalIDError {
   readonly next_eligible_at: string;
   readonly days_remaining: number;
@@ -275,6 +284,9 @@ export class MajikUniversalIDRotationCooldownError extends MajikUniversalIDError
   }
 }
 
+/**
+ * Thrown when a key rotation would exceed the permitted generation or rotation cap.
+ */
 export class MajikUniversalIDRotationCapExceededError extends MajikUniversalIDError {
   readonly count: number;
   readonly window_days: number;
@@ -292,6 +304,9 @@ export class MajikUniversalIDRotationCapExceededError extends MajikUniversalIDEr
   }
 }
 
+/**
+ * Thrown when supplied key-generation metadata does not match the identity's committed generation history.
+ */
 export class MajikUniversalIDKeyGenerationMismatchError extends MajikUniversalIDError {
   readonly fingerprint: string;
 
@@ -308,6 +323,9 @@ export class MajikUniversalIDKeyGenerationMismatchError extends MajikUniversalID
   }
 }
 
+/**
+ * Type guard that identifies a key-rotation cooldown error.
+ */
 export function isRotationCooldownError(
   e: unknown,
 ): e is MajikUniversalIDRotationCooldownError {
@@ -318,16 +336,25 @@ export function isRotationCooldownError(
 // TYPE GUARDS
 // ─────────────────────────────────────────────
 
+/**
+ * Type guard that narrows an unknown value to a MajikUniversalID SDK error.
+ */
 export function isUniversalIDError(e: unknown): e is MajikUniversalIDError {
   return e instanceof MajikUniversalIDError;
 }
 
+/**
+ * Type guard that identifies a MajikUniversalID validation error.
+ */
 export function isValidationError(
   e: unknown,
 ): e is MajikUniversalIDValidationError {
   return e instanceof MajikUniversalIDValidationError;
 }
 
+/**
+ * Type guard that identifies an optional webhook signature or payload error.
+ */
 export function isWebhookError(
   e: unknown,
 ): e is
@@ -339,18 +366,27 @@ export function isWebhookError(
   );
 }
 
+/**
+ * Type guard that identifies an immutable-identity mutation error.
+ */
 export function isImmutableError(
   e: unknown,
 ): e is MajikUniversalIDImmutableError {
   return e instanceof MajikUniversalIDImmutableError;
 }
 
+/**
+ * Type guard that identifies a verification-lock error.
+ */
 export function isLockedError(
   e: unknown,
 ): e is MajikUniversalIDVerificationLockedError {
   return e instanceof MajikUniversalIDVerificationLockedError;
 }
 
+/**
+ * Type guard that identifies an attempt to access private information before decryption.
+ */
 export function isPrivateInfoLockedError(
   e: unknown,
 ): e is MajikUniversalIDPrivateInfoLockedError {

@@ -41,29 +41,71 @@ import { ED25519Signature, MLDSA87Signature } from "@majikah/majik-signature";
 // PRIMITIVE / SHARED TYPES
 // ─────────────────────────────────────────────
 
+/**
+ * ISO 3166 country-code string used by identity profile and address fields.
+ */
 export type CountryCode = string;
+/**
+ * BCP 47 language tag describing a preferred language or locale.
+ */
 export type LanguageTag = string;
+/**
+ * ISO 4217 currency-code string.
+ */
 export type CurrencyCode = string;
+/**
+ * ISO 8601 date-time string with an explicit timezone or UTC designator.
+ */
 export type ISODateTime = string;
+/**
+ * Calendar date string in `YYYY-MM-DD` form.
+ */
 export type YYYYMMDD = `${number}-${number}-${number}`;
+/**
+ * Lowercase hexadecimal SHA3-512 digest (128 hexadecimal characters).
+ */
 export type SHA3_512Hash = string;
+/**
+ * Base64-encoded SHA-256 digest.
+ */
 export type SHA256Base64 = string;
+/**
+ * URL-safe Base64-encoded data.
+ */
 export type Base64URL = string;
+/**
+ * Standard Base64-encoded binary data.
+ */
 export type Base64 = string;
+/**
+ * Semantic Versioning string.
+ */
 export type SemVer = string;
+/**
+ * Telephone number represented in international E.164 form when normalized.
+ */
 export type E164Phone = string;
+/**
+ * Absolute URL represented as a string.
+ */
 export type URLString = string;
 
 // ─────────────────────────────────────────────
 // GEOLOCATION
 // ─────────────────────────────────────────────
 
+/**
+ * Latitude and longitude coordinate pair.
+ */
 export interface GeoCoordinates {
   latitude: number;
   longitude: number;
   accuracy_meters?: number;
 }
 
+/**
+ * Geographic and network location metadata associated with a verification session.
+ */
 export interface GeoLocation {
   ip_address: string;
   ip_version: 4 | 6;
@@ -84,6 +126,9 @@ export interface GeoLocation {
 // DEVICE FINGERPRINT
 // ─────────────────────────────────────────────
 
+/**
+ * Device and client characteristics observed during a verification session.
+ */
 export interface DeviceFingerprint {
   device_id: string;
   device_type: DeviceType;
@@ -108,6 +153,9 @@ export interface DeviceFingerprint {
 // MAJIK USER REFERENCE
 // ─────────────────────────────────────────────
 
+/**
+ * Synchronized, non-authoritative snapshot of the MajikUser account associated with an identity.
+ */
 export interface MajikUserRef {
   user_id: string;
   email: string;
@@ -126,6 +174,9 @@ export interface MajikUserRef {
 // MAJIK KEY — PUBLIC BUNDLE
 // ─────────────────────────────────────────────
 
+/**
+ * Public portion of the MajikKey bundle associated with an identity generation.
+ */
 export interface MajikKeyPublicBundle {
   fingerprint: string;
   x25519_public_key: MajikKeyAddress; // 32 bytes
@@ -140,6 +191,9 @@ export interface MajikKeyPublicBundle {
 // MAJIK SIGNATURE RECORD
 // ─────────────────────────────────────────────
 
+/**
+ * Serialized Majik Signature envelope metadata used by identity signature records.
+ */
 export interface MajikSignatureEnvelope {
   version: 1;
   signer_id: string;
@@ -152,6 +206,9 @@ export interface MajikSignatureEnvelope {
   signed_at: ISODateTime;
 }
 
+/**
+ * Record of a content-signature verification result and its signer context.
+ */
 export interface SignatureVerificationEntry {
   verification_id: string;
   signature_record_id: string;
@@ -166,6 +223,9 @@ export interface SignatureVerificationEntry {
   context?: string;
 }
 
+/**
+ * Audit record describing a signature created or verified through this identity.
+ */
 export interface MajikSignatureRecord {
   record_id: string;
   envelope: MajikSignatureEnvelope;
@@ -185,6 +245,9 @@ export interface MajikSignatureRecord {
 // DIDIT — 5-STAGE VERIFICATION WORKFLOW
 // ─────────────────────────────────────────────
 
+/**
+ * Session telemetry and provider metadata captured for an identity verification session.
+ */
 export interface DiditSessionLog {
   session_id: string;
   initiated_at: ISODateTime;
@@ -196,6 +259,9 @@ export interface DiditSessionLog {
   sdk_version?: SemVer;
 }
 
+/**
+ * Normalized identity-document verification result.
+ */
 export interface DiditIDVerification {
   stage: "id_verification";
   status: DiditStageStatus;
@@ -216,6 +282,9 @@ export interface DiditIDVerification {
   completed_at?: ISODateTime;
 }
 
+/**
+ * Normalized liveness-check result.
+ */
 export interface DiditLiveness {
   stage: "liveness";
   status: DiditStageStatus;
@@ -230,6 +299,9 @@ export interface DiditLiveness {
   completed_at?: ISODateTime;
 }
 
+/**
+ * Normalized face-match result.
+ */
 export interface DiditFaceMatch {
   stage: "face_match";
   status: DiditStageStatus;
@@ -240,6 +312,9 @@ export interface DiditFaceMatch {
   completed_at?: ISODateTime;
 }
 
+/**
+ * Normalized phone-verification result.
+ */
 export interface DiditPhoneVerification {
   stage: "phone_verification";
   status: DiditStageStatus;
@@ -254,6 +329,9 @@ export interface DiditPhoneVerification {
   completed_at?: ISODateTime;
 }
 
+/**
+ * Normalized IP and location-risk analysis result.
+ */
 export interface DiditIPAnalysis {
   stage: "ip_analysis";
   status: DiditStageStatus;
@@ -276,6 +354,9 @@ export interface DiditIPAnalysis {
   completed_at?: ISODateTime;
 }
 
+/**
+ * Normalized anti-money-laundering screening result.
+ */
 export interface DiditAMLScreening {
   screened_at: ISODateTime;
   is_pep: boolean;
@@ -285,6 +366,9 @@ export interface DiditAMLScreening {
   screening_provider?: string;
 }
 
+/**
+ * Aggregate verification state, stage results, session metadata, and derived identity tier.
+ */
 export interface DiditVerification {
   verification_id: string;
   didit_reference_id: string;
@@ -310,6 +394,9 @@ export interface DiditVerification {
 // METADATA
 // ─────────────────────────────────────────────
 
+/**
+ * Public-facing identity profile fields that may be exposed subject to application policy.
+ */
 export interface PublicProfile {
   display_name?: string;
   avatar_url?: URLString;
@@ -324,6 +411,9 @@ export interface PublicProfile {
   verified_at_display?: ISODateTime;
 }
 
+/**
+ * Structured postal address intended to be stored inside encrypted private personal information.
+ */
 export interface PostalAddress {
   line1: string;
   line2?: string;
@@ -414,6 +504,9 @@ export interface EncryptedPrivateInfo {
  */
 export type PrivateInfoField = EncryptedPrivateInfo;
 
+/**
+ * Auditable consent grant or revocation entry, including recipient, scopes, timestamps, and active state.
+ */
 export interface ConsentEntry {
   consent_id: string;
   granted_to: string;
@@ -424,6 +517,9 @@ export interface ConsentEntry {
   is_active: boolean;
 }
 
+/**
+ * Identity metadata grouped into public profile, encrypted private info, verification, consent, and extension claims.
+ */
 export interface MajikIDMetadata {
   schema_version: SemVer;
   public: PublicProfile;
@@ -442,6 +538,9 @@ export interface MajikIDMetadata {
 // MAJIKID SIGNATURE
 // ─────────────────────────────────────────────
 
+/**
+ * Hybrid identity-attestation projection bound to the identity hash and signer key bundle.
+ */
 export interface MajikIDSignature {
   algorithm: SignatureAlgorithm;
   signer_fingerprint: MajikKeyFingerprint;
@@ -459,6 +558,9 @@ export interface MajikIDSignature {
 // SETTINGS
 // ─────────────────────────────────────────────
 
+/**
+ * Identity notification preferences.
+ */
 export interface NotificationSettings {
   channels: NotificationChannel[];
   security_alerts: boolean;
@@ -467,6 +569,9 @@ export interface NotificationSettings {
   marketing: boolean;
 }
 
+/**
+ * Identity privacy, sharing, analytics, and data-portability preferences.
+ */
 export interface PrivacySettings {
   profile_visibility: VisibilityScope;
   share_with_partners: boolean;
@@ -476,6 +581,9 @@ export interface PrivacySettings {
   data_portability_enabled: boolean;
 }
 
+/**
+ * Identity security preferences and trusted-device settings.
+ */
 export interface SecuritySettings {
   two_factor_enabled: boolean;
   two_factor_method?: "totp" | "sms" | "email" | "hardware_key";
@@ -485,6 +593,9 @@ export interface SecuritySettings {
   require_reverification_days?: number;
 }
 
+/**
+ * Combined notification, privacy, security, locale, and timezone preferences.
+ */
 export interface MajikIDSettings {
   notification: NotificationSettings;
   privacy: PrivacySettings;
@@ -497,6 +608,12 @@ export interface MajikIDSettings {
 // ROOT MAJIKID INTERFACE
 // ─────────────────────────────────────────────
 
+/**
+ * Full persisted Majik Universal ID record.
+ *
+ * @remarks
+ * Identity v2 records include a versioned namespaced signing-key set and v2 integrity commitment. Legacy v1 records remain supported.
+ */
 export interface MajikID {
   /** Identity hashing/signing protocol generation. Missing means legacy v1. */
   identity_version?: 1 | 2;
@@ -531,12 +648,18 @@ export interface MajikID {
 // PROJECTION TYPES
 // ─────────────────────────────────────────────
 
+/**
+ * Optional bridge describing verification state synchronized to the associated user account.
+ */
 export interface UserVerificationBridge {
   email_verified: boolean;
   phone_verified: boolean;
   identity_verified: boolean;
 }
 
+/**
+ * Public-safe identity projection that omits private personal information and internal cryptographic material.
+ */
 export type MajikIDPublicView = Pick<
   MajikID,
   "id" | "public_key" | "hash" | "timestamp"
@@ -565,6 +688,9 @@ export type MajikIDPublicView = Pick<
   username: string | null;
 };
 
+/**
+ * Compact summary of identity verification progress and current tier.
+ */
 export interface MajikIDVerificationSummary {
   id: string;
   tier: IDTier;
@@ -581,6 +707,9 @@ export interface MajikIDVerificationSummary {
   username: string | null;
 }
 
+/**
+ * Public signing keys resolved for a signer fingerprint.
+ */
 export interface ResolvedSignerPublicKeys {
   signerId: string;
   edPublicKey: Uint8Array;
@@ -592,6 +721,9 @@ export interface ResolvedSignerPublicKeys {
 // (used only by MajikUniversalID constructor)
 // ─────────────────────────────────────────────
 
+/**
+ * Complete domain data used to initialize or reconstruct a MajikUniversalID instance.
+ */
 export interface MajikUniversalIDData {
   /** Identity hashing/signing protocol generation. Missing means legacy v1. */
   identity_version?: 1 | 2;
@@ -612,10 +744,22 @@ export interface MajikUniversalIDData {
   hash: SHA3_512Hash;
 }
 
+/**
+ * Reason for a key-generation transition: routine voluntary rotation or compromise response.
+ */
 export type RotationReason = "voluntary" | "compromised";
+/**
+ * Authorization path used for a key-generation transition.
+ */
 export type RotationAuthorizedVia = "old_key_signature" | "step_up_auth";
+/**
+ * Lifecycle status of a key generation in the identity's generation ledger.
+ */
 export type KeyGenerationStatus = "active" | "rotated" | "revoked_compromised";
 
+/**
+ * Auditable record for one key generation, including activation, deactivation, authorization, and bundle commitment.
+ */
 export interface KeyGenerationRecord {
   id: string;
   muid_id: string;
@@ -630,6 +774,9 @@ export interface KeyGenerationRecord {
   rotation_certificate?: unknown; // MajikSignatureJSON — typed loosely here to avoid a schema.ts → majik-signature dependency
 }
 
+/**
+ * Trust classification assigned to a signature after matching its signer to current or historical identity key material.
+ */
 export type SignatureTrustLevel =
   | "active_at_signing" // verified against current signing_key — fast path
   | "historically_valid" // verified against a past generation, inside its valid window

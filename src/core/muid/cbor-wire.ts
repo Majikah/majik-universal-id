@@ -280,6 +280,12 @@ function publicKeyEntryToCBOR(
   return { id, publicKey };
 }
 
+/**
+ * Convert a JSON-compatible namespaced signing-key set into its validated CBOR-native representation.
+ *
+ * @param input - JSON key-set document.
+ * @returns Normalized key set containing raw byte strings.
+ */
 export function signingKeyToCBOR(
   signingKey: MUIDSigningKeyJSON,
 ): MUIDSigningKeyCBOR {
@@ -337,6 +343,12 @@ export function signingKeyToCBOR(
   return { version: 1, fingerprint, keysVersion, keys };
 }
 
+/**
+ * Validate and convert a CBOR-native namespaced signing-key set to its JSON-compatible form.
+ *
+ * @param input - Decoded CBOR value.
+ * @returns Normalized key-set JSON.
+ */
 export function signingKeyFromCBOR(input: unknown): MUIDSigningKeyJSON {
   const obj = asRecord(input, "signing_key");
   assertOnlyKeys(obj, "signing_key", ["version", "fingerprint", "keysVersion", "keys"]);
@@ -387,6 +399,12 @@ export function signingKeyFromCBOR(input: unknown): MUIDSigningKeyJSON {
 
 // ─── Compact Majik Signature ────────────────────────────────────────────────
 
+/**
+ * Convert a JSON-compatible compact hybrid signature into a CBOR-native structure with raw byte strings.
+ *
+ * @param input - Compact signature in JSON form.
+ * @returns CBOR-native compact signature.
+ */
 export function compactSignatureToCBOR(
   signature: MUIDCompactSignatureJSON,
 ): MUIDCompactSignatureCBOR {
@@ -468,6 +486,12 @@ export function compactSignatureToCBOR(
   };
 }
 
+/**
+ * Validate and convert a CBOR-native compact signature into JSON-compatible Base64 fields.
+ *
+ * @param input - Decoded CBOR value.
+ * @returns Compact signature JSON.
+ */
 export function compactSignatureFromCBOR(
   input: unknown,
 ): MUIDCompactSignatureJSON {
@@ -726,6 +750,12 @@ function envelopePayloadFromCBOR(
   return { iv, ciphertext, keys };
 }
 
+/**
+ * Convert an encrypted MajikEnvelope v3 value into its CBOR-native representation. Plaintext is never included in the returned representation.
+ *
+ * @param input - Encrypted envelope JSON.
+ * @returns CBOR-native envelope with raw byte strings.
+ */
 export function envelopeToCBOR(
   envelope: MUIDPrivateInfoJSON | MajikEnvelopeJSON,
 ): MUIDEnvelopeCBOR {
@@ -751,6 +781,12 @@ export function envelopeToCBOR(
   };
 }
 
+/**
+ * Validate and convert a CBOR-native MajikEnvelope v3 value into JSON-compatible encrypted envelope data.
+ *
+ * @param input - Decoded CBOR value.
+ * @returns Encrypted envelope JSON without plaintext.
+ */
 export function envelopeFromCBOR(input: unknown): MUIDPrivateInfoJSON {
   const obj = asRecord(input, "private_info");
   assertOnlyKeys(obj, "private_info", ["version", "fingerprint", "payload"]);
@@ -775,6 +811,12 @@ export function envelopeFromCBOR(input: unknown): MUIDPrivateInfoJSON {
 
 // ─── Complete document ──────────────────────────────────────────────────────
 
+/**
+ * Validate and convert a logical MUID JSON document into its CBOR-native root payload.
+ *
+ * @param input - Logical MUID document.
+ * @returns CBOR-native MUID payload.
+ */
 export function muidDocumentToCBOR(
   document: MajikUniversalIDMUIDDocumentJSON,
 ): MajikUniversalIDMUIDCBOR {
@@ -819,6 +861,12 @@ export function muidDocumentToCBOR(
   };
 }
 
+/**
+ * Validate and convert a decoded CBOR root payload into a logical MUID JSON document.
+ *
+ * @param input - Decoded CBOR payload.
+ * @returns Logical MUID JSON document.
+ */
 export function muidDocumentFromCBOR(
   input: unknown,
 ): MajikUniversalIDMUIDDocumentJSON {

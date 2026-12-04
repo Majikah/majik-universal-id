@@ -2,6 +2,9 @@
 // ID ENUM-LIKE CONSTANTS
 // ─────────────────────────────────────────────
 
+/**
+ * Lifecycle state of the identity verification record.
+ */
 export const IDStatus = {
   ACTIVE: "active",
   SUSPENDED: "suspended",
@@ -10,8 +13,14 @@ export const IDStatus = {
   EXPIRED: "expired",
 } as const;
 
+/**
+ * Lifecycle state of the identity verification record.
+ */
 export type IDStatus = (typeof IDStatus)[keyof typeof IDStatus];
 
+/**
+ * Derived verification tier of a Majik Universal ID, from unverified through trusted.
+ */
 export const IDTier = {
   UNVERIFIED: "unverified", // No Didit verification yet
   PENDING_REVERIFICATION: "pending_reverification", // For rotation
@@ -21,6 +30,9 @@ export const IDTier = {
   TRUSTED: "trusted", // All 5 stages passed
 } as const;
 
+/**
+ * Derived verification tier of a Majik Universal ID, from unverified through trusted.
+ */
 export type IDTier = (typeof IDTier)[keyof typeof IDTier];
 
 /**
@@ -40,8 +52,14 @@ export const Gender = {
   OTHER: "Other",
 } as const;
 
+/**
+ * Normalized gender value used in an identity's private profile.
+ */
 export type Gender = (typeof Gender)[keyof typeof Gender];
 
+/**
+ * Supported identity-document category.
+ */
 export const DocumentType = {
   PASSPORT: "passport",
   NATIONAL_ID: "national_id",
@@ -52,8 +70,14 @@ export const DocumentType = {
   OTHER: "other",
 } as const;
 
+/**
+ * Supported identity-document category.
+ */
 export type DocumentType = (typeof DocumentType)[keyof typeof DocumentType];
 
+/**
+ * Normalized device class observed during verification.
+ */
 export const DeviceType = {
   MOBILE: "mobile",
   TABLET: "tablet",
@@ -61,8 +85,14 @@ export const DeviceType = {
   UNKNOWN: "unknown",
 } as const;
 
+/**
+ * Normalized device class observed during verification.
+ */
 export type DeviceType = (typeof DeviceType)[keyof typeof DeviceType];
 
+/**
+ * Status of a biometric verification step.
+ */
 export const BiometricStatus = {
   NOT_SUBMITTED: "not_submitted",
   PENDING: "pending",
@@ -71,18 +101,30 @@ export const BiometricStatus = {
   REQUIRES_REVIEW: "requires_review",
 } as const;
 
+/**
+ * Status of a biometric verification step.
+ */
 export type BiometricStatus =
   (typeof BiometricStatus)[keyof typeof BiometricStatus];
 
+/**
+ * Provider responsible for a verification result.
+ */
 export const VerificationProvider = {
   DIDIT: "didit",
   MANUAL: "manual",
   THIRD_PARTY: "third_party",
 } as const;
 
+/**
+ * Provider responsible for a verification result.
+ */
 export type VerificationProvider =
   (typeof VerificationProvider)[keyof typeof VerificationProvider];
 
+/**
+ * Cryptographic signature profile supported by the identity model.
+ */
 export const SignatureAlgorithm = {
   ED25519: "Ed25519",
   ML_DSA_87: "ML-DSA-87",
@@ -91,18 +133,30 @@ export const SignatureAlgorithm = {
   HYBRID_ED25519_ML_DSA_87: "Ed25519+ML-DSA-87",
 } as const;
 
+/**
+ * Cryptographic signature profile supported by the identity model.
+ */
 export type SignatureAlgorithm =
   (typeof SignatureAlgorithm)[keyof typeof SignatureAlgorithm];
 
+/**
+ * Visibility policy for profile and identity information.
+ */
 export const VisibilityScope = {
   PUBLIC: "public",
   PRIVATE: "private",
   INTERNAL: "internal",
 } as const;
 
+/**
+ * Visibility policy for profile and identity information.
+ */
 export type VisibilityScope =
   (typeof VisibilityScope)[keyof typeof VisibilityScope];
 
+/**
+ * Delivery channel available for identity notifications.
+ */
 export const NotificationChannel = {
   EMAIL: "email",
   SMS: "sms",
@@ -110,18 +164,30 @@ export const NotificationChannel = {
   WEBHOOK: "webhook",
 } as const;
 
+/**
+ * Delivery channel available for identity notifications.
+ */
 export type NotificationChannel =
   (typeof NotificationChannel)[keyof typeof NotificationChannel];
 
+/**
+ * Preferred visual theme.
+ */
 export const ThemePreference = {
   LIGHT: "light",
   DARK: "dark",
   SYSTEM: "system",
 } as const;
 
+/**
+ * Preferred visual theme.
+ */
 export type ThemePreference =
   (typeof ThemePreference)[keyof typeof ThemePreference];
 
+/**
+ * Supported language-code values used by identity preferences.
+ */
 export const LanguageCode = {
   EN: "en",
   FIL: "fil",
@@ -132,6 +198,9 @@ export const LanguageCode = {
   AR: "ar",
 } as const;
 
+/**
+ * Supported language-code values used by identity preferences.
+ */
 export type LanguageCode = (typeof LanguageCode)[keyof typeof LanguageCode];
 
 /**
@@ -153,6 +222,9 @@ export const SocialPlatform = {
   WEBSITE: "Website URL",
 } as const;
 
+/**
+ * Social-network platform identifiers accepted by public profile links.
+ */
 export type SocialPlatform =
   (typeof SocialPlatform)[keyof typeof SocialPlatform];
 
@@ -172,8 +244,14 @@ export const DiditStage = {
   IP_ANALYSIS: "ip_analysis", // Stage 5
 } as const;
 
+/**
+ * Named verification stages used by the optional verification adapter.
+ */
 export type DiditStage = (typeof DiditStage)[keyof typeof DiditStage];
 
+/**
+ * Normalized status for an individual verification stage.
+ */
 export const DiditStageStatus = {
   NOT_STARTED: "not_started",
   IN_PROGRESS: "in_progress",
@@ -183,9 +261,15 @@ export const DiditStageStatus = {
   REQUIRES_REVIEW: "requires_review",
 } as const;
 
+/**
+ * Normalized status for an individual verification stage.
+ */
 export type DiditStageStatus =
   (typeof DiditStageStatus)[keyof typeof DiditStageStatus];
 
+/**
+ * Normalized risk level assigned to an IP analysis result.
+ */
 export const IPRiskLevel = {
   LOW: "low",
   MEDIUM: "medium",
@@ -193,8 +277,14 @@ export const IPRiskLevel = {
   CRITICAL: "critical",
 } as const;
 
+/**
+ * Normalized risk level assigned to an IP analysis result.
+ */
 export type IPRiskLevel = (typeof IPRiskLevel)[keyof typeof IPRiskLevel];
 
+/**
+ * Outcome classification for a signature verification operation.
+ */
 export const SignatureVerificationOutcome = {
   VALID: "valid",
   INVALID_CONTENT_HASH: "invalid_content_hash",
@@ -206,5 +296,8 @@ export const SignatureVerificationOutcome = {
   ERROR: "error",
 } as const;
 
+/**
+ * Outcome classification for a signature verification operation.
+ */
 export type SignatureVerificationOutcome =
   (typeof SignatureVerificationOutcome)[keyof typeof SignatureVerificationOutcome];
