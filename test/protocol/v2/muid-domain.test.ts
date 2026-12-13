@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MajikKey } from "@majikah/majik-key";
+import { KeyId } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
 import { MajikUniversalID, MajikUniversalIDV1 } from "../../../src/index";
+import { HASH_ALGORITHM_ID } from "@majikah/majik-signature";
 import { MajikUniversalIDMUIDV2 } from "../../../src/protocol/v2/majik-universal-id-muid";
 import { getTestKey } from "../../helpers/crypto";
 
@@ -99,6 +100,43 @@ describe("MajikUniversalID V2 domain integration", () => {
     const verification = await identity.verifyContent(content, signature as never);
     expect(verification.valid).toBe(true);
     expect(verification.signer_registered).toBe(true);
+  }, 120000);
+
+  it("uses the configured V2 signing and hash algorithms for the identity and default content signing", async () => {
+    const key = await getTestKey();
+    const identity = await MajikUniversalID.create(makeUser(), key, {
+      account_id: "muid-v2-agile-account",
+      signatureAlgorithms: [KeyId.ED25519],
+      hashAlgorithm: HASH_ALGORITHM_ID.SHA3_512,
+    });
+
+    const identityRecord = identity.protocolArtifact!.toJSON().signature;
+    expect(identityRecord.signatures.map((entry) => entry.alg)).toEqual([KeyId.ED25519]);
+    expect(identityRecord.contentHash.alg).toBe(HASH_ALGORITHM_ID.SHA3_512);
+
+    const signature = await identity.signContent("MUID V2 agile content", key);
+    expect(signature.toJSON().version).toBe(2);
+    expect(signature.toJSON().signatures.map((entry) => entry.alg)).toEqual([KeyId.ED25519]);
+    expect((await identity.verifyContent("MUID V2 agile content", signature as never)).valid).toBe(true);
+  }, 120000);
+
+  it("signs and verifies files against the identity's V2 signer profile", async () => {
+    const key = await getTestKey();
+    const identity = await MajikUniversalID.create(makeUser(), key, {
+      account_id: "muid-v2-file-account",
+    });
+    const file = new Blob(["MUID V2 file-signing integration"], {
+      type: "text/plain",
+    });
+    const signed = await identity.signFile(file, key, {
+      mimeType: "text/plain",
+      forceFallback: true,
+    });
+    const verification = await identity.verifyFile(signed.blob, {
+      mimeType: "text/plain",
+      forceFallback: true,
+    });
+    expect(verification.valid).toBe(true);
   }, 120000);
 
   it("re-signs username changes before committing the V2 identity", async () => {
