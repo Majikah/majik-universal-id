@@ -3,18 +3,18 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikSignature } from "@majikah/majik-signature";
 import { MajikUser } from "@thezelijah/majik-user";
+import { MajikUniversalID } from "../../../src/protocol/v1/majik-universal-id.js";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid.js";
 import {
   MAX_MUID_CBOR_DEPTH,
   MAX_MUID_ENVELOPE_RECIPIENTS,
   MAX_MUID_FILE_BYTES,
   MAX_MUID_JSON_BYTES,
   MUID_HEADER_LENGTH,
-  MajikUniversalID,
-  MajikUniversalIDMUID,
-  SignatureAlgorithm,
-  decodeMUIDCBOR,
-  type MajikUniversalIDMUIDCanonicalJSON,
-} from "../../../src/index.js";
+} from "../../../src/protocol/v1/muid/constants.js";
+import { decodeMUIDCBOR } from "../../../src/protocol/v1/muid/cbor.js";
+import type { MajikUniversalIDMUIDCanonicalJSON } from "../../../src/protocol/v1/muid/types.js";
+import { SignatureAlgorithm } from "../../../src/core/enums.js";
 import {
   computeIDHash,
   bytesToBase64,
