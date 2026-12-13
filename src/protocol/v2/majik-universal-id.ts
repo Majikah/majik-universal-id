@@ -255,7 +255,7 @@ export class MajikUniversalIDV2 {
     this.#attestationVerified = artifact ? attestationVerified : false;
   }
 
-  private static #proxy(
+  static #proxy(
     legacy: MajikUniversalIDV1,
     artifact?: MajikUniversalIDMUIDV2,
     verified = false,
@@ -318,7 +318,7 @@ export class MajikUniversalIDV2 {
     return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
-  private static async #createArtifact(
+  static async #createArtifact(
     legacy: MajikUniversalIDV1,
     key: MajikKey,
     options: Pick<CreateUniversalIDV2Options, "signatureAlgorithms" | "hashAlgorithm"> = {},
@@ -377,7 +377,7 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
-  private static async #createArtifactWithSigner(
+  static async #createArtifactWithSigner(
     legacy: MajikUniversalIDV1,
     accountId: string,
     sign: RotateKeyWithSignerV2Options["signV2"],
@@ -425,14 +425,14 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
-  private async #cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
+  async #cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
     return MajikUniversalIDV1.fromJSON(
       this.#legacy.toJSON(),
       key ? { key } : undefined,
     );
   }
 
-  private #replaceState(
+  #replaceState(
     legacy: MajikUniversalIDV1,
     artifact: MajikUniversalIDMUIDV2,
   ): void {
