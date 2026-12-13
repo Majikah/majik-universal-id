@@ -28,10 +28,14 @@ import { MajikUniversalID as MajikUniversalIDV1 } from "../v1/majik-universal-id
 import { MajikUniversalIDMUIDV2 } from "./majik-universal-id-muid.js";
 import { buildMUIDV2IdentityTranscript } from "./cbor-wire.js";
 import type {
-  MajikUniversalIDMUIDV2JSON,
   MUIDV2SigningKeyJSON,
   MUIDV2PublicKey,
 } from "./types.js";
+import { assertSafeJSONInput, assertSafeJSONString } from "../v1/muid/input.js";
+import {
+  MAX_MUID_V2_FILE_BYTES,
+  MUID_V2_MAGIC_LENGTH,
+} from "./constants.js";
 
 import type {
   CreateUniversalIDOptions,
@@ -142,10 +146,17 @@ function isV2JSON(value: unknown): value is MajikUniversalIDV2JSON {
 }
 
 function decodeV2ArtifactBase64(value: unknown): Uint8Array {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new TypeError("muid_v2 must be a non-empty Base64 artifact");
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > Math.ceil((MAX_MUID_V2_FILE_BYTES * 4) / 3) + 4
+  ) {
+    throw new TypeError("muid_v2 exceeds the maximum supported Base64 artifact size");
   }
   const bytes = base64ToBytes(value);
+  if (bytes.byteLength > MAX_MUID_V2_FILE_BYTES) {
+    throw new TypeError("muid_v2 exceeds the maximum supported artifact size");
+  }
   if (bytesToBase64(bytes) !== value) {
     throw new TypeError("muid_v2 must use canonical padded Base64");
   }
@@ -158,7 +169,7 @@ function expectedSignerFromArtifact(
   const document = artifact.toJSON();
   return {
     signerId: document.signingKey.fingerprint as ExpectedSignerV2["signerId"],
-    keys: document.signature.keys,
+    keys: document.signingKey.keys,
   };
 }
 
@@ -390,8 +401,11 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
-  private async _cloneLegacy(): Promise<MajikUniversalIDV1> {
-    return MajikUniversalIDV1.fromJSON(this.#legacy.toJSON());
+  private async _cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
+    return MajikUniversalIDV1.fromJSON(
+      this.#legacy.toJSON(),
+      key ? { key } : undefined,
+    );
   }
 
   private _replaceState(
@@ -410,6 +424,11 @@ export class MajikUniversalIDV2 {
 
   get protocolArtifact(): MajikUniversalIDMUIDV2 | undefined {
     return this.#artifact;
+  }
+
+  /** Explicit V1 domain adapter for compatibility-only methods and migrations. */
+  get legacyModel(): MajikUniversalIDV1 {
+    return this.#legacy;
   }
 
   get id(): string { return this.#legacy.id; }
@@ -534,6 +553,7 @@ export class MajikUniversalIDV2 {
   ): Promise<MajikUniversalIDV2> {
     let raw: unknown = input;
     if (typeof input === "string") {
+      assertSafeJSONString(input, "MajikUniversalID JSON");
       try {
         raw = JSON.parse(input);
       } catch (error) {
@@ -543,6 +563,7 @@ export class MajikUniversalIDV2 {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new TypeError("MajikUniversalID JSON must be an object");
     }
+    assertSafeJSONInput(raw, "MajikUniversalID JSON");
 
     if (!isV2JSON(raw)) {
       const legacy = await MajikUniversalIDV1.fromJSON(
@@ -601,6 +622,11 @@ export class MajikUniversalIDV2 {
       throw new TypeError("Unsupported MajikUniversalID bundle version");
     }
 
+    const bundlePrototype = Object.getPrototypeOf(bundle);
+    if (bundlePrototype !== Object.prototype && bundlePrototype !== null) {
+      throw new TypeError("V2 bundle must be a plain object");
+    }
+    assertSafeJSONInput(bundle.compact, "MajikUniversalID V2 compact projection");
     const compact = bundle.compact;
     if (
       !compact ||
@@ -744,9 +770,21 @@ export class MajikUniversalIDV2 {
     const parsed = signature instanceof MajikSignatureRecordV2
       ? signature
       : MajikSignatureRecordV2.fromJSON(signature);
+    const artifactDocument = this.#artifact.toJSON();
+    const registry = new Map(
+      artifactDocument.signingKey.keys.map((entry) => [entry.id, entry.publicKey]),
+    );
+    if (parsed.toJSON().signerId !== artifactDocument.signingKey.fingerprint) {
+      throw new Error("Signature signer fingerprint does not match this MUID identity");
+    }
+    for (const entry of parsed.toJSON().keys) {
+      if (registry.get(entry.id) !== entry.publicKey) {
+        throw new Error("Signature key is not registered by this MUID identity: " + entry.id);
+      }
+    }
     const signer = {
-      signerId: this.#artifact.toJSON().signingKey.fingerprint as ExpectedSignerV2["signerId"],
-      keys: parsed.toJSON().keys,
+      signerId: artifactDocument.signingKey.fingerprint as ExpectedSignerV2["signerId"],
+      keys: artifactDocument.signingKey.keys,
     };
     const result: VerificationResultV2 = await MajikSignatureRecordV2.verify(
       content,
@@ -799,9 +837,20 @@ export class MajikUniversalIDV2 {
     return expectedSignerFromArtifact(this.#artifact);
   }
 
+  clearUsername(key?: MajikKey): this | Promise<this> {
+    if (this.#artifact) {
+      if (!key) {
+        throw new Error("Clearing a V2 username requires the bound MajikKey; call clearUsername(key).");
+      }
+      return this.updateUsername(null, key);
+    }
+    this.#legacy.clearUsername();
+    return this;
+  }
+
   async updateUsername(username: string | null, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Username updates on V1 identities use the V1 API");
-    const next = await this._cloneLegacy();
+    const next = await this._cloneLegacy(key);
     next.username = username;
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
@@ -815,7 +864,7 @@ export class MajikUniversalIDV2 {
     publicKey?: Uint8Array,
   ): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy();
+    const next = await this._cloneLegacy(key);
     await next.addPublicKey(namespace, key, publicKey);
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
@@ -829,20 +878,22 @@ export class MajikUniversalIDV2 {
     publicKey?: Uint8Array,
   ): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy();
+    const next = await this._cloneLegacy(key);
     await next.updatePublicKey(namespace, key, publicKey);
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    return MajikUniversalIDV2._proxy(next, artifact, true) as this;
+    this._replaceState(next, artifact);
+    return this;
   }
 
   async removePublicKey(namespace: KeyId, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy();
+    const next = await this._cloneLegacy(key);
     await next.removePublicKey(namespace, key);
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    return MajikUniversalIDV2._proxy(next, artifact, true) as this;
+    this._replaceState(next, artifact);
+    return this;
   }
 
   async rotateKey(
