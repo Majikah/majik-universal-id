@@ -37,6 +37,7 @@
  */
 
 import { sha3_512 } from "@noble/hashes/sha3.js";
+import { KeyId } from "@majikah/majik-key";
 
 import {
   IDTier,
@@ -46,7 +47,7 @@ import {
   DocumentType,
   Gender,
 } from "./enums.js";
-import type { MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "./muid/types.js";
+import type { MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
 
 import type {
   MajikID,
@@ -847,10 +848,10 @@ export function assertUint8Array(
  * Assert that the provided key object exposes the signing keys required by the identity.
  */
 export function assertHasSigningKeys(key: {
-  hasSigningKeys: boolean;
+  hasKeys(ids: readonly KeyId[]): boolean;
   fingerprint: string;
 }): void {
-  if (!key.hasSigningKeys) {
+  if (!key.hasKeys([KeyId.ED25519, KeyId.ML_DSA_87])) {
     throw new MajikUniversalIDKeyError(
       `MajikKey (fingerprint: ${key.fingerprint}) has no signing keys. ` +
         "Re-import via importFromMnemonicBackup() to enable signing.",

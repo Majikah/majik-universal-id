@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
-import { MajikUniversalID } from "../src/majik-universal-id";
+import { MajikUniversalID } from "../../../src/majik-universal-id";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
 import { MajikSignature } from "@majikah/majik-signature";
-import { diditMapper } from "../src/core/didit/webhook";
+import { diditMapper } from "../../../src/core/didit/webhook";
 
 import {
   IDTier,
   IDStatus,
   DiditStage,
   VisibilityScope,
-} from "../src/core/enums";
+} from "../../../src/core/enums";
 
 import {
   MajikUniversalIDValidationError,
@@ -21,12 +21,12 @@ import {
   MajikUniversalIDVerificationLockedError,
   MajikUniversalIDWebhookPayloadError,
   MajikUniversalIDDeserializationError,
-} from "../src/core/errors";
-import { getTestKey } from "./helpers/crypto";
+} from "../../../src/core/errors";
+import { getTestKey } from "../../helpers/crypto";
 import {
   bundleToSigningKeyMaterial,
   computeBundleHash,
-} from "../src/core/utils";
+} from "../../../src/core/utils";
 
 // ---------------------------------------------------------------------------
 // MOCK DIDIT MAPPER
@@ -405,7 +405,7 @@ describe("MajikUniversalID", () => {
                   : null;
             if (!signer) throw new Error("Unexpected account requested");
             return (
-              await MajikSignature.sign(content, signer, {
+              await MajikSignature.v1.sign(content, signer, {
                 contentType: signingOptions.contentType,
                 timestamp: signingOptions.timestamp,
               })
@@ -448,7 +448,7 @@ describe("MajikUniversalID", () => {
               throw new Error("Only the replacement signer is available");
             }
             return (
-              await MajikSignature.sign(content, rotationKey, {
+              await MajikSignature.v1.sign(content, rotationKey, {
                 contentType: signingOptions.contentType,
                 timestamp: signingOptions.timestamp,
               })
@@ -481,7 +481,7 @@ describe("MajikUniversalID", () => {
           newAccountId: rotationKey.fingerprint,
           sign: async (content, _accountId, signingOptions) =>
             (
-              await MajikSignature.sign(content, activeKey, {
+              await MajikSignature.v1.sign(content, activeKey, {
                 contentType: signingOptions.contentType,
                 timestamp: signingOptions.timestamp,
               })

@@ -6,10 +6,10 @@ import { MajikUser } from "@thezelijah/majik-user";
 import {
   MajikUniversalID,
   MajikUniversalIDMUID,
-} from "../src/index.js";
-import { SignatureAlgorithm } from "../src/core/enums.js";
-import type { MajikUniversalIDJSON } from "../src/core/types.js";
-import { computeIDHash, objectToBase64 } from "../src/core/utils.js";
+} from "../../../src/index.js";
+import { SignatureAlgorithm } from "../../../src/core/enums.js";
+import type { MajikUniversalIDJSON } from "../../../src/core/types.js";
+import { computeIDHash, objectToBase64 } from "../../../src/core/utils.js";
 
 const TEST_PASSPHRASE = "muid-legacy-migration-test-passphrase";
 
@@ -30,7 +30,7 @@ type LegacyDatabaseRow = Record<string, unknown> & {
 };
 
 const fixtureRows = JSON.parse(
-  readFileSync(new URL("./muid/legacy-muid.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./fixtures/legacy-muid.json", import.meta.url), "utf8"),
 ) as LegacyDatabaseRow[];
 
 function parseJSONColumn<T>(value: unknown, field: string): T {
@@ -137,7 +137,7 @@ async function createLegacyIdentityWithAvailableKey(key: MajikKey) {
     timestamp: legacy.timestamp,
     hash: legacy.hash,
   });
-  const signed = await MajikSignature.sign(canonicalPayload, key, {
+  const signed = await MajikSignature.v1.sign(canonicalPayload, key, {
     contentType: "application/majikid",
     timestamp: legacy.timestamp,
   });

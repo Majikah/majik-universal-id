@@ -14,13 +14,13 @@ import {
   SignatureAlgorithm,
   decodeMUIDCBOR,
   type MajikUniversalIDMUIDCanonicalJSON,
-} from "../src/index.js";
+} from "../../../src/index.js";
 import {
   computeIDHash,
   bytesToBase64,
   objectToBase64,
-} from "../src/core/utils.js";
-import { getTestKey } from "./helpers/crypto.js";
+} from "../../../src/core/utils.js";
+import { getTestKey } from "../../helpers/crypto.js";
 
 function b64(length: number, fill: number): string {
   return bytesToBase64(new Uint8Array(length).fill(fill));
@@ -287,7 +287,7 @@ describe("MajikUniversalID JSON ingress hardening and legacy compatibility", () 
       timestamp: legacy.timestamp,
       hash: legacy.hash,
     });
-    const signed = await MajikSignature.sign(canonicalPayload, key, {
+    const signed = await MajikSignature.v1.sign(canonicalPayload, key, {
       contentType: "application/majikid",
       timestamp: legacy.timestamp,
     });

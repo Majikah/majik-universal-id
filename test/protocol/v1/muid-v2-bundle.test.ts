@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MajikSignature } from "@majikah/majik-signature";
 import { MajikUser } from "@thezelijah/majik-user";
-import { MajikUniversalID } from "../src/majik-universal-id";
-import { MajikUniversalIDMUID } from "../src/majik-universal-id-muid";
-import { SignatureAlgorithm } from "../src/core/enums";
-import { MajikUniversalIDIntegrityError } from "../src/core/errors";
-import { computeIDHash, objectToBase64 } from "../src/core/utils";
-import { getTestKey } from "./helpers/crypto";
+import { MajikUniversalID } from "../../../src/majik-universal-id";
+import { MajikUniversalIDMUID } from "../../../src/majik-universal-id-muid";
+import { SignatureAlgorithm } from "../../../src/core/enums";
+import { MajikUniversalIDIntegrityError } from "../../../src/core/errors";
+import { computeIDHash, objectToBase64 } from "../../../src/core/utils";
+import { getTestKey } from "../../helpers/crypto";
 
 function setupUser(): MajikUser {
   const user = MajikUser.initialize(
@@ -132,7 +132,7 @@ describe("MUID v2 compact and bundle serialization", () => {
       timestamp: legacy.timestamp,
       hash: legacy.hash,
     });
-    const signed = await MajikSignature.sign(canonicalPayload, key, {
+    const signed = await MajikSignature.v1.sign(canonicalPayload, key, {
       contentType: "application/majikid",
       timestamp: legacy.timestamp,
     });

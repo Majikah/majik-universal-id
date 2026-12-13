@@ -5,8 +5,8 @@ import {
   MajikUniversalID,
   MajikUniversalIDKeyError,
   MajikUniversalIDMUID,
-} from "../src/index.js";
-import { bytesToBase64 } from "../src/core/utils.js";
+} from "../../../src/index.js";
+import { bytesToBase64 } from "../../../src/core/utils.js";
 
 const TEST_PASSPHRASE = "muid-public-key-test-passphrase";
 

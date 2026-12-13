@@ -173,7 +173,22 @@ guessing a schema. Future incompatible wire changes require an explicit
 version change. Optional additions within v1 must not reinterpret existing
 fields.
 
-## 7. Current implementation limits
+## 7. Signature protocol compatibility
+
+The MUID container/payload version and the historical identity version are
+independent from the Majik Signature protocol version.
+
+MUID identity v1 and v2 records produced by the 1.x SDK use the frozen Majik
+Signature V1 record format for their identity attestations. The 1.x SDK may
+depend on Majik Signature 2.x, but it must call the explicit V1 handler for
+these existing record types. The default signing protocol of the dependency
+must not implicitly change the MUID wire representation.
+
+Readers must continue to verify existing MUID v1/v2 attestations using
+Signature V1 semantics. A future MUID protocol may adopt Signature V2 only
+with an explicit protocol/profile and payload-schema change.
+
+## 8. Current implementation limits
 
 - Maximum complete file size: 16 MiB + 10-byte header.
 - Maximum key entries: 64.
@@ -182,7 +197,7 @@ fields.
 - Maximum encrypted ciphertext byte string: 16 MiB.
 
 
-## 8. MUID v2 identity and compact database projection
+## 9. MUID v2 identity and compact database projection
 
 The binary container and CBOR payload remain at version 1. These versions
 describe framing and the portable artifact schema; they are independent from
@@ -206,7 +221,7 @@ attestation, and encrypted private envelope are stored in the companion
 .muid artifact. This split keeps large cryptographic values out of the
 database row while keeping the identity record independently queryable.
 
-## 9. Split persistence bundle
+## 10. Split persistence bundle
 
 The SDK bundle shape is:
 
@@ -221,7 +236,7 @@ file in private object storage. The compact object is not a standalone
 identity and must not be supplied to fromJSON(); use fromBundle() with both
 components.
 
-## 10. Bundle reconstruction and trust
+## 11. Bundle reconstruction and trust
 
 fromBundle() parses the binary container, then cross-checks:
 

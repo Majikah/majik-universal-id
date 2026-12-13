@@ -13,6 +13,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./v1": {
+      "types": "./dist/protocol/v1/index.d.ts",
+      "import": "./dist/protocol/v1/index.js",
+      "default": "./dist/protocol/v1/index.js"
+    },
+    "./protocol/v1": {
+      "types": "./dist/protocol/v1/index.d.ts",
+      "import": "./dist/protocol/v1/index.js",
+      "default": "./dist/protocol/v1/index.js"
     }
   },
   "files": [
@@ -52,19 +62,23 @@
     "package": "npm run build && npm version patch && git push && git push --tags",
     "test": "vitest run",
     "test:watch": "vitest",
-    "update": "npm i @majikah/majik-envelope@latest @majikah/majik-key@latest @majikah/majik-signature@latest"
+    "update": "npm i @majikah/majik-envelope@latest @majikah/majik-key@latest @majikah/majik-signature@latest",
+    "test:v1": "vitest run test/protocol/v1"
   },
   "dependencies": {
     "@majikah/majik-envelope": "^0.3.0",
-    "@majikah/majik-key": "^1.1.0",
-    "@majikah/majik-signature": "^1.6.0",
-    "@noble/hashes": "^2.3.0",
+    "@majikah/majik-key": "^1.4.0",
+    "@majikah/majik-signature": "^2.2.0",
+    "@noble/hashes": "^2.5.0",
     "@thezelijah/majik-user": "^1.1.0",
     "cbor-x": "^1.6.9"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }
