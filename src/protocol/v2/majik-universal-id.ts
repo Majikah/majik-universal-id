@@ -894,11 +894,6 @@ export class MajikUniversalIDV2 {
     return expectedSignerFromArtifact(this.#artifact);
   }
 
-  /** Access the historic domain adapter for migration-only operations. */
-  get legacyModel(): MajikUniversalIDV1 {
-    return this.#legacy;
-  }
-
   getPassedVerifications(): DiditStage[] {
     return this.#legacy.getPassedVerifications();
   }
