@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
 import { MajikUniversalID } from "../../../src/majik-universal-id";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
-import { MajikSignature } from "@majikah/majik-signature";
+import { MajikSignatureRecordV1 } from "@majikah/majik-signature";
 import { diditMapper } from "../../../src/core/didit/webhook";
 
 import {
@@ -32,7 +32,7 @@ import {
 // MOCK DIDIT MAPPER
 // (The only mock in this suite, as requested for webhook isolation)
 // ---------------------------------------------------------------------------
-vi.mock("../src/core/didit/webhook", () => ({
+vi.mock("../../../src/core/didit/webhook", () => ({
   diditMapper: {
     map: vi.fn(),
   },
@@ -242,7 +242,7 @@ describe("MajikUniversalID", () => {
         activeKey,
       );
 
-      expect(signature).toBeInstanceOf(MajikSignature);
+      expect(signature).toBeInstanceOf(MajikSignatureRecordV1);
       expect(signature.signerId).toBe(activeKey.fingerprint);
     });
 
@@ -590,7 +590,7 @@ describe("MajikUniversalID", () => {
       });
 
       expect(signedResult.blob).toBeInstanceOf(Blob);
-      expect(signedResult.signature).toBeInstanceOf(MajikSignature);
+      expect(signedResult.signature).toBeInstanceOf(MajikSignatureRecordV1);
       expect(signedResult.handler).toBeDefined();
 
       const verification = await majikId.verifyFile(signedResult.blob);
