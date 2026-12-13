@@ -214,6 +214,9 @@ describe("MajikUniversalID V2 domain integration", () => {
       username: "muid-v2-compact-tamper",
     });
     const bundle = identity.toBundle();
+    if (bundle.version !== 2) {
+      throw new Error("Expected the V2 identity factory to produce a V2 bundle");
+    }
 
     const substitutions: Array<[string, string]> = [
       ["id", "substituted-identity"],

@@ -85,7 +85,9 @@ function assertSafeInputGraph(input: unknown, path: string): void {
       throw new TypeError(path + " exceeds the maximum nesting depth");
     }
 
-    if (value === null || typeof value === "boolean") {
+    if (value === null || value === undefined || typeof value === "boolean") {
+      // Optional JSON fields may be explicitly undefined in caller-built
+      // objects. Required fields are still rejected by their schema validators.
       addBytes(1);
       continue;
     }
@@ -111,7 +113,7 @@ function assertSafeInputGraph(input: unknown, path: string): void {
       addBytes(value.byteLength);
       continue;
     }
-    if (typeof value !== "object" || value === undefined) {
+    if (typeof value !== "object") {
       throw new TypeError(path + " contains an unsupported value");
     }
 
