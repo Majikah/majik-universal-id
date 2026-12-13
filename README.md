@@ -1,6 +1,10 @@
 # Majik Universal ID
 
-[![npm version](https://img.shields.io/npm/v/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/license/apache-2-0) [![TypeScript](https://img.shields.io/badge/TypeScript-supported-blue)](https://www.typescriptlang.org/)
+[![Developed by Zelijah](https://img.shields.io/badge/Developed%20by-Zelijah-red?logo=github&logoColor=white&style=for-the-badge)](https://thezelijah.world) ![GitHub Sponsors](https://img.shields.io/github/sponsors/jedlsf?style=for-the-badge&label=Sponsors&link=https%3A%2F%2Fgithub.com%2Fsponsors%2Fjedlsf)
+
+![npm](https://img.shields.io/npm/v/@majikah/majik-universal-id) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-universal-id) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-universal-id)](https://badge.socket.dev/npm/package/@majikah/majik-universal-id) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+
+[![IANA MUID](https://img.shields.io/badge/IANA-vnd.majikah.muid-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.muid) [![IANA MJKSIG](https://img.shields.io/badge/IANA-vnd.majikah.mjksig-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjksig)
 
 **Majik Universal ID (MUID) 2.0** defaults to the independently versioned MUID protocol V2. New identities use an algorithm-agile Majik Signature V2 attestation bound to the identity owner, tenant scope, username, creation time, namespaced public-key registry, and encrypted private information.
 
@@ -17,10 +21,12 @@ The package retains an explicit V1 compatibility API for historical identities, 
   - [What it provides](#what-it-provides)
   - [Architecture at a glance](#architecture-at-a-glance)
   - [Protocol version layout](#protocol-version-layout)
+    - [Signature protocol compatibility](#signature-protocol-compatibility)
   - [Installation](#installation)
   - [Core concepts](#core-concepts)
     - [Identity versions](#identity-versions)
     - [Key binding and fingerprint](#key-binding-and-fingerprint)
+    - [Inspecting and managing namespaced public keys](#inspecting-and-managing-namespaced-public-keys)
     - [Private information](#private-information)
   - [Quick start](#quick-start)
   - [Recommended persistence: compact row + private artifact](#recommended-persistence-compact-row--private-artifact)
