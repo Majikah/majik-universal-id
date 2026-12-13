@@ -11,6 +11,10 @@ import {
   MAX_MUID_V2_PAYLOAD_BYTES,
 } from "../../../src/protocol/v2/constants.js";
 import {
+  MAX_MUID_CBOR_DEPTH,
+  MAX_MUID_CBOR_ITEMS,
+} from "../../../src/protocol/v1/muid/constants.js";
+import {
   MajikUniversalIDMUIDV2,
   buildMUIDV2IdentityTranscript,
 } from "../../../src/protocol/v2/index.js";
@@ -245,6 +249,29 @@ describe("MUID V2 untrusted-input hardening", () => {
       plaintext: "must never be persisted",
     };
     expect(() => MajikUniversalIDMUIDV2.fromDocument(document)).toThrow(/must not contain plaintext/i);
+  });
+
+  it("bounds object-graph cycles, nesting depth and visited item counts", () => {
+    const cyclic = cloneDocument(artifact) as MajikUniversalIDMUIDV2JSON & Record<string, unknown>;
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    cyclic.extension = cycle;
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(cyclic)).toThrow(/cyclic object reference/i);
+
+    const deeplyNested = cloneDocument(artifact) as MajikUniversalIDMUIDV2JSON & Record<string, unknown>;
+    let nested: Record<string, unknown> = {};
+    const root = nested;
+    for (let index = 0; index <= MAX_MUID_CBOR_DEPTH; index++) {
+      const child: Record<string, unknown> = {};
+      nested.next = child;
+      nested = child;
+    }
+    deeplyNested.extension = root;
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(deeplyNested)).toThrow(/maximum nesting depth/i);
+
+    const tooManyItems = cloneDocument(artifact) as MajikUniversalIDMUIDV2JSON & Record<string, unknown>;
+    tooManyItems.extension = new Array(MAX_MUID_CBOR_ITEMS).fill(null);
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(tooManyItems)).toThrow(/maximum item count/i);
   });
 
   it("rejects a bounded deterministic corpus of malformed CBOR payloads", async () => {
