@@ -464,7 +464,20 @@ export class MajikUniversalIDV2 {
   get accountId(): string { return this.#legacy.accountId; }
   get publicKey(): string { return this.#legacy.publicKey; }
   get identityVersion(): 1 | 2 { return this.#legacy.identityVersion; }
-  get signingKeySet() { return this.#legacy.signingKeySet; }
+  /** V2 namespaced key registry; independent from the historical identity hash version. */
+  get signingKeySet(): Readonly<MUIDV2SigningKeyJSON> | undefined {
+    const document = this.#artifact?.toJSON();
+    if (document) {
+      return {
+        ...document.signingKey,
+        keys: document.signingKey.keys.map((entry) => ({ ...entry })),
+      };
+    }
+    const legacy = this.#legacy.signingKeySet;
+    return legacy ? legacyKeySetToV2(legacy) : undefined;
+  }
+  /** Original V1 key-set projection used by the compatibility domain model. */
+  get legacySigningKeySet() { return this.#legacy.signingKeySet; }
   get signingKey() { return this.#legacy.signingKey; }
   get hash(): string { return this.#legacy.hash; }
   get timestamp(): string { return this.#legacy.timestamp; }
@@ -927,7 +940,7 @@ export class MajikUniversalIDV2 {
     };
   }
 
-  verifyText(
+  async verifyText(
     text: string,
     signature:
       | MajikSignatureRecordV2
@@ -937,6 +950,12 @@ export class MajikUniversalIDV2 {
       | string,
     options: import("@majikah/majik-signature").VerifyOptionsV2 = {},
   ): Promise<ContentVerificationResult> {
+    if (!this.#artifact) {
+      return this.#legacy.verifyText(
+        text,
+        signature as import("@majikah/majik-signature").MajikSignatureJSON | string,
+      );
+    }
     return this.verifyContent(text, signature, options);
   }
 
