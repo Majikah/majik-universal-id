@@ -74,7 +74,6 @@ import {
   base64ToBytes,
   bytesToBase64,
   objectToBase64,
-  base64ToObject,
   computeMUIDPrivateInfoHash,
 } from "../../core/utils.js";
 
@@ -603,6 +602,9 @@ export class MajikUniversalIDV2 {
     if (typeof raw.muid_v2 !== "string") {
       throw new TypeError("V2 identity JSON is missing its MUID V2 artifact");
     }
+    if (Object.prototype.hasOwnProperty.call(raw, "signing_key_set")) {
+      throw new TypeError("V2 full JSON must not duplicate signing_key_set outside the MUID artifact");
+    }
     if (
       !raw.metadata ||
       typeof raw.metadata !== "object" ||
@@ -825,7 +827,17 @@ export class MajikUniversalIDV2 {
     if (key.isLocked || key.fingerprint !== this.#artifact.toJSON().signingKey.fingerprint) {
       throw new Error("Signing key must be unlocked and match the active MUID identity");
     }
-    return MajikSignature.v2.sign(content, key, options);
+    const document = this.#artifact.toJSON();
+    const registered = new Set(document.signingKey.keys.map((entry) => entry.id));
+    const algorithms = options.algorithms ??
+      document.signature.signatures.map((entry) => entry.alg);
+    if (algorithms.length === 0 || algorithms.some((algorithm) => !registered.has(algorithm))) {
+      throw new Error("Requested signature algorithms must be present in the MUID identity key registry");
+    }
+    return MajikSignature.v2.sign(content, key, {
+      ...options,
+      algorithms,
+    });
   }
 
   /** Verify V2 content signatures against the artifact's bound signer keys. */
