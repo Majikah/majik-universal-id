@@ -671,20 +671,35 @@ export class MajikUniversalIDV2 {
     if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) {
       throw new TypeError("MajikUniversalID bundle must be an object");
     }
-    if (bundle.version === 1) {
-      const legacy = await MajikUniversalIDV1.fromBundle(bundle, options);
-      return MajikUniversalIDV2._proxy(legacy);
-    }
-    if (bundle.version !== 2) {
-      throw new TypeError("Unsupported MajikUniversalID bundle version");
-    }
-
     const bundlePrototype = Object.getPrototypeOf(bundle);
     if (bundlePrototype !== Object.prototype && bundlePrototype !== null) {
-      throw new TypeError("V2 bundle must be a plain object");
+      throw new TypeError("MajikUniversalID bundle must be a plain object");
     }
-    assertSafeJSONInput(bundle.compact, "MajikUniversalID V2 compact projection");
-    const compact = bundle.compact;
+    const descriptors = Object.getOwnPropertyDescriptors(bundle);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (
+        typeof key !== "string" ||
+        !["version", "compact", "muid"].includes(key)
+      ) {
+        throw new TypeError("MajikUniversalID bundle contains unsupported fields");
+      }
+      const descriptor = descriptors[key];
+      if (!descriptor.enumerable || !("value" in descriptor)) {
+        throw new TypeError("MajikUniversalID bundle fields must be enumerable data properties");
+      }
+    }
+    const bundleVersion = descriptors.version?.value;
+    const compactValue = descriptors.compact?.value;
+    const muidValue = descriptors.muid?.value;
+    if (bundleVersion === 1) {
+      const legacy = await MajikUniversalIDV1.fromBundle(bundle as MajikUniversalIDBundle, options);
+      return MajikUniversalIDV2._proxy(legacy);
+    }
+    if (bundleVersion !== 2) {
+      throw new TypeError("Unsupported MajikUniversalID bundle version");
+    }
+    assertSafeJSONInput(compactValue, "MajikUniversalID V2 compact projection");
+    const compact = compactValue as MajikUniversalIDV2CompactJSON;
     if (
       !compact ||
       compact.compact_version !== 1 ||
@@ -702,14 +717,16 @@ export class MajikUniversalIDV2 {
       throw new TypeError("V2 compact metadata.private must contain only encrypted: true");
     }
     if (
-      !(bundle.muid instanceof Uint8Array) &&
-      !(bundle.muid instanceof ArrayBuffer) &&
-      !(typeof Blob !== "undefined" && bundle.muid instanceof Blob)
+      !(muidValue instanceof Uint8Array) &&
+      !(muidValue instanceof ArrayBuffer) &&
+      !(typeof Blob !== "undefined" && muidValue instanceof Blob)
     ) {
       throw new TypeError("V2 bundle muid must be Blob, Uint8Array or ArrayBuffer");
     }
 
-    const artifact = await MajikUniversalIDMUIDV2.from(bundle.muid);
+    const artifact = await MajikUniversalIDMUIDV2.from(
+      muidValue as Uint8Array | ArrayBuffer | Blob,
+    );
     const document = artifact.toJSON();
     if (
       document.id !== compact.id ||
