@@ -28,7 +28,8 @@ import type {
   MajikUniversalIDV2Bundle,
 } from "./protocol/v2/majik-universal-id.js";
 import type { MUIDPublicKey, MUIDFileLike } from "./protocol/v1/muid/types.js";
-import type { MUIDV2PublicKey, MUIDV2FileLike } from "./protocol/v2/majik-universal-id-muid.js";
+import type { MUIDV2FileLike } from "./protocol/v2/majik-universal-id-muid.js";
+import type { MUIDV2PublicKey } from "./protocol/v2/types.js";
 import type { KeyId } from "@majikah/majik-key";
 
 /**
