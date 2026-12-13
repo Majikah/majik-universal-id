@@ -41,6 +41,10 @@ The root map contains:
 |---|---|---|
 | `version` | Yes | Integer `2` |
 | `id` | Yes | Non-empty bounded MUID identity identifier |
+| `userId` | Yes | MajikUser account identifier |
+| `accountId` | Yes | Majikah tenant/account scope |
+| `username` | Yes | Username string or CBOR null |
+| `createdAt` | Yes | Canonical ISO 8601 creation timestamp |
 | `signingKey` | Yes | V2 namespaced public-key registry |
 | `signature` | Yes | Majik Signature V2 record encoded as a CBOR byte string |
 | `privateInfo` | No | Encrypted MajikEnvelope v3 |
