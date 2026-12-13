@@ -665,7 +665,7 @@ export class MajikUniversalIDV2 {
 
     if (!isV2JSON(raw)) {
       const legacy = await MajikUniversalIDV1.fromJSON(
-        raw as MajikUniversalIDJSON,
+        raw as unknown as MajikUniversalIDJSON,
         options,
       );
       return MajikUniversalIDV2.#proxy(legacy);
