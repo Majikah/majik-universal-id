@@ -59,8 +59,8 @@ import type {
   MajikIDPublicView,
   ConsentEntry,
   MajikIDSettings,
-  DiditStage,
 } from "../../core/schema.js";
+import type { DiditStage } from "../../core/enums.js";
 import type {
   MUIDSigningKeyJSON,
   MUIDPublicKey,
@@ -326,7 +326,7 @@ export class MajikUniversalIDV2 {
         if (typeof value !== "function") return value;
         return (...args: unknown[]) => {
           const result = Reflect.apply(value, legacy, args);
-          if (result === legacy) return proxy;
+          if ((result as unknown) === legacy) return proxy;
           if (
             result &&
             typeof result === "object" &&
@@ -334,7 +334,7 @@ export class MajikUniversalIDV2 {
             typeof (result as PromiseLike<unknown>).then === "function"
           ) {
             return Promise.resolve(result).then((resolved) =>
-              resolved === legacy ? proxy : resolved,
+              (resolved as unknown) === legacy ? proxy : resolved,
             );
           }
           return result;
