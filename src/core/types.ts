@@ -240,6 +240,13 @@ export interface FromJSONOptions {
    * No exception is thrown.
    */
   key?: import("@majikah/majik-key").MajikKey;
+  /**
+   * Explicitly migrate a loaded V1 identity to protocol V2.
+   *
+   * Migration is never implicit: it requires the same unlocked MajikKey that
+   * signed the V1 identity so the new V2 attestation can be issued and verified.
+   */
+  migrateToV2?: boolean;
 }
 
 /**
