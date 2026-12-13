@@ -16,6 +16,7 @@ This release establishes the MUID v1 binary container and CBOR payload format, t
   - [Table of Contents](#table-of-contents)
   - [What it provides](#what-it-provides)
   - [Architecture at a glance](#architecture-at-a-glance)
+  - [Protocol version layout](#protocol-version-layout)
   - [Installation](#installation)
   - [Core concepts](#core-concepts)
     - [Identity versions](#identity-versions)
@@ -71,6 +72,36 @@ MUID has two related but distinct layers:
 
 The `.muid` parser validates the container and its schema. **Parsing a valid artifact is not, by itself, an identity trust decision.** Reconstruct a domain identity with `MajikUniversalID.fromBundle()` to cross-check the compact record, verify the integrity hash, and verify the hybrid identity attestation.
 
+## Protocol version layout
+
+The implementation is organized by protocol generation:
+
+- `src/protocol/v1` contains the current 1.x SDK implementation, including its
+  historical identity v1/v2 record handling and the MUID container/payload v1
+  codec.
+- `src/protocol/v2` is reserved for the next MUID protocol implementation.
+  It will be introduced independently and will not reinterpret legacy records.
+- `src/core` contains shared domain, schema, validation, Didit, and utility
+  code that is not owned by a single wire protocol.
+
+The package root remains the 1.x compatibility entry point. Consumers may also
+import the same stable V1 API explicitly from `@majikah/majik-universal-id/v1`.
+A V2 package entry point will only be published once its implementation and
+wire contract are complete.
+
+### Signature protocol compatibility
+
+MUID protocol V1 uses the explicit Majik Signature V1 handler for its persisted
+identity v1/v2 records, content signatures, file operations, rotation
+certificates, and historical verification. This remains true while depending
+on Majik Signature 2.x: the dependency's unsuffixed signing API defaults to
+Signature V2, so V1 callers must opt into `MajikSignature.v1`.
+
+The MUID protocol version, historical `identity_version`, MUID container
+version, CBOR payload version, and Majik Signature protocol version are
+independent. Do not silently migrate or re-serialize an existing identity v1/v2
+record as a Signature V2 record.
+
 ## Installation
 
 ```bash
@@ -79,7 +110,7 @@ npm install @majikah/majik-universal-id
 
 The package declares its Majik Key, Majik Signature, Majik Envelope, Majik User, hashing, and CBOR dependencies. They are installed through the package dependency graph.
 
-The current dependency set requires **Node.js 22.12.0 or later**. The library is published as an ESM TypeScript package with generated declaration files. Browser and edge deployments should validate the complete dependency stack in their target runtime, including Web Crypto and binary APIs.
+The current dependency set requires **Node.js 24.0.0 or later**. The library is published as an ESM TypeScript package with generated declaration files. Browser and edge deployments should validate the complete dependency stack in their target runtime, including Web Crypto and binary APIs.
 
 ## Core concepts
 

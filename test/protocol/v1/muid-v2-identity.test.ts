@@ -2,15 +2,15 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
 import { MajikSignature } from "@majikah/majik-signature";
-import { SignatureAlgorithm } from "../src/core/enums.js";
-import { MajikUniversalID } from "../src/majik-universal-id.js";
+import { SignatureAlgorithm } from "../../../src/core/enums.js";
+import { MajikUniversalID } from "../../../src/majik-universal-id.js";
 import {
   computeIDHash,
   computeMUIDIdentityHashV2,
   computeMUIDPrivateInfoHash,
   objectToBase64,
-} from "../src/core/utils.js";
-import { getTestKey } from "./helpers/crypto.js";
+} from "../../../src/core/utils.js";
+import { getTestKey } from "../../helpers/crypto.js";
 
 function makeUser(): MajikUser {
   const user = MajikUser.initialize(
@@ -53,7 +53,22 @@ describe("MUID v2 core identity cryptography", () => {
       "pq:ml-kem-768",
     ]);
     expect(identity.verifyIdentityAttestation()).toBe(true);
+
+    const serializedAttestation = JSON.parse(
+      atob(identity.toJSON().signature.serialized_envelope),
+    ) as { version?: number; signerId?: string };
+    expect(serializedAttestation.version).toBe(1);
+    expect(serializedAttestation.signerId).toBe(key.fingerprint);
+
     expect(identity.validate().is_valid).toBe(true);
+  });
+
+  it("keeps MUID-owned content signatures on the explicit Signature v1 handler", async () => {
+    const content = "MUID identity-v2 compatibility signature";
+    const signature = await identity.signContent(content, key);
+
+    expect(signature.toJSON().version).toBe(1);
+    expect(identity.verifyContent(content, signature).valid).toBe(true);
   });
 
   it("persists the v2 marker and key set in the transitional full JSON representation", () => {
@@ -179,7 +194,7 @@ describe("MUID v2 core identity cryptography", () => {
       timestamp: json.timestamp,
       hash: json.hash,
     });
-    const signature = await MajikSignature.sign(canonicalPayload, key, {
+    const signature = await MajikSignature.v1.sign(canonicalPayload, key, {
       contentType: "application/majikid",
       timestamp: json.timestamp,
     });

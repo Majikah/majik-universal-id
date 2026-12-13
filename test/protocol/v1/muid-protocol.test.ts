@@ -9,8 +9,8 @@ import {
   MUID_MAGIC_LENGTH,
   decodeMUIDCBOR,
   type MajikUniversalIDMUIDCanonicalJSON,
-} from "../src/index.js";
-import { bytesToBase64 } from "../src/core/utils.js";
+} from "../../../src/index.js";
+import { bytesToBase64 } from "../../../src/core/utils.js";
 
 function b64(length: number, fill: number): string {
   return bytesToBase64(new Uint8Array(length).fill(fill));
