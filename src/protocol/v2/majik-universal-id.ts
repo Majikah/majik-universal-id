@@ -157,6 +157,57 @@ function requiredCoreKey(
   return value;
 }
 
+function assertOnlyFields(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+  path: string,
+): void {
+  const permitted = new Set(allowed);
+  for (const key of Object.keys(value)) {
+    if (!permitted.has(key)) {
+      throw new TypeError(path + " contains unsupported field: " + key);
+    }
+  }
+}
+
+const V2_FULL_JSON_FIELDS = [
+  "identity_version",
+  "id",
+  "user_id",
+  "account_id",
+  "public_key",
+  "signing_key",
+  "user_ref",
+  "metadata",
+  "settings",
+  "timestamp",
+  "last_update",
+  "hash",
+  "username",
+  "protocol_version",
+  "compatibility_signature_v1",
+  "muid_v2",
+] as const;
+
+const V2_COMPACT_JSON_FIELDS = [
+  "compact_version",
+  "identity_version",
+  "id",
+  "user_id",
+  "username",
+  "account_id",
+  "public_key",
+  "user_ref",
+  "metadata",
+  "settings",
+  "timestamp",
+  "last_update",
+  "hash",
+  "signing_key_metadata",
+  "protocol_version",
+  "compatibility_signature_v1",
+] as const;
+
 function isV2JSON(value: unknown): value is MajikUniversalIDV2JSON {
   return (
     typeof value === "object" &&
@@ -620,6 +671,11 @@ export class MajikUniversalIDV2 {
       return MajikUniversalIDV2.#proxy(legacy);
     }
 
+    assertOnlyFields(
+      raw as unknown as Record<string, unknown>,
+      V2_FULL_JSON_FIELDS,
+      "MajikUniversalID V2 JSON",
+    );
     if (typeof raw.muid_v2 !== "string") {
       throw new TypeError("V2 identity JSON is missing its MUID V2 artifact");
     }
@@ -739,6 +795,14 @@ export class MajikUniversalIDV2 {
     }
     assertSafeJSONInput(compactValue, "MajikUniversalID V2 compact projection");
     const compact = compactValue as MajikUniversalIDV2CompactJSON;
+    if (!compact || typeof compact !== "object" || Array.isArray(compact)) {
+      throw new TypeError("V2 compact identity projection must be an object");
+    }
+    assertOnlyFields(
+      compact as unknown as Record<string, unknown>,
+      V2_COMPACT_JSON_FIELDS,
+      "MajikUniversalID V2 compact projection",
+    );
     if (
       !compact ||
       compact.compact_version !== 1 ||
