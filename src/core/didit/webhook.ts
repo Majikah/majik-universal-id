@@ -151,6 +151,7 @@ const TERMINAL_NODE_STATUSES = new Set([
   "Expired", // Added: Kyc Expired payload sets node status to "Expired"
 ]);
 
+/** Maps authenticated Didit webhook payloads into the normalized Majik Universal ID verification model. */
 export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
   /**
    * Map a raw DiditWebhookPayload to MajikID-ready structures.
@@ -262,6 +263,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
 
   // ── Stage mappers ─────────────────────────────────────────────────────────
 
+  /** Maps the raw identity-document verification response into the normalized MUID ID-verification model. */
   mapIDVerification(raw: DiditRawIDVerification): DiditIDVerification {
     return {
       stage: DiditStage.ID_VERIFICATION,
@@ -293,6 +295,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
     };
   }
 
+  /** Maps the raw liveness response into the normalized MUID liveness model. */
   mapLiveness(
     raw: DiditRawLivenessCheck,
     portraitImageHash?: SHA3_512Hash,
@@ -323,6 +326,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
     };
   }
 
+  /** Maps the raw face-match response into the normalized MUID face-match model. */
   mapFaceMatch(raw: DiditRawFaceMatch): DiditFaceMatch {
     return {
       stage: DiditStage.FACE_MATCH,
@@ -339,6 +343,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
     };
   }
 
+  /** Maps the raw phone-verification response into the normalized MUID phone-verification model. */
   mapPhoneVerification(raw: DiditRawPhoneVerification): DiditPhoneVerification {
     return {
       stage: DiditStage.PHONE_VERIFICATION,
@@ -368,6 +373,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
     };
   }
 
+  /** Maps the raw IP-analysis response into the normalized MUID IP-analysis model. */
   mapIPAnalysis(raw: DiditRawIPAnalysis): DiditIPAnalysis {
     const isVpnOrTor = raw.is_vpn_or_tor ?? false;
 
@@ -416,6 +422,7 @@ export class DiditWebhookMapperImpl implements DiditWebhookMapperInterface {
     };
   }
 
+  /** Maps the raw AML-screening response into the normalized MUID AML-screening model. */
   mapAMLScreening(raw: DiditRawAMLScreening): DiditAMLScreening {
     // CHANGED: hits can be null/undefined in some payload configurations
     const confirmedHits = raw.hits?.filter((h) => h.match) ?? [];

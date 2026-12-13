@@ -380,6 +380,7 @@ function publicKeyEntryToCBOR(
   return { id, publicKey };
 }
 
+/** Converts a validated V2 JSON key registry to its CBOR-native representation. */
 export function signingKeyV2ToCBOR(
   input: MUIDV2SigningKeyJSON,
 ): MUIDV2SigningKeyCBOR {
@@ -443,6 +444,7 @@ export function signingKeyV2ToCBOR(
   };
 }
 
+/** Validates and converts an untrusted CBOR key registry into its logical V2 JSON representation. */
 export function signingKeyV2FromCBOR(input: unknown): MUIDV2SigningKeyJSON {
   const record = asRecord(input, "signingKey");
   assertOnlyKeys(record, "signingKey", [
@@ -633,6 +635,7 @@ function validateSignature(
   return signature;
 }
 
+/** Encodes a validated MUID V2 document into the CBOR-native payload structure. */
 export function muidV2DocumentToCBOR(
   input: MajikUniversalIDMUIDV2JSON,
 ): MajikUniversalIDMUIDV2CBOR {
@@ -708,6 +711,7 @@ export function muidV2DocumentToCBOR(
   };
 }
 
+/** Decodes and validates an untrusted CBOR payload as a MUID V2 document. */
 export function muidV2DocumentFromCBOR(
   input: unknown,
 ): MajikUniversalIDMUIDV2JSON {
