@@ -7,6 +7,13 @@ distribution tag from the package version.
 
 ## Pre-release candidate
 
+This repository uses npm trusted publishing through GitHub Actions OIDC.
+Before the first prerelease publish, enable **Allow npm dist-tag** for this
+workflow in the package's npm trusted-publisher configuration. npm documents
+this as a separate permission from direct publishing. The workflow installs
+npm CLI 12.2.3 before publishing so its OIDC dist-tag support is available.
+
+
 1. Merge the implementation and documentation PRs into `main`.
 2. Select a SemVer prerelease such as `2.0.0-rc.1`.
 3. Update both `package.json` and `package-lock.json` using npm's version

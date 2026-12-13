@@ -254,8 +254,9 @@ discriminator `0x01` for single-recipient or `0x02` for group-recipient.
 
 For a single-recipient payload, append the length-prefixed ML-KEM ciphertext.
 For a group-recipient payload, append uint32 recipient count followed by
-recipients sorted by raw fingerprint bytes. Each recipient contributes a
-length-prefixed fingerprint, ML-KEM ciphertext, and encrypted AES key.
+recipients sorted by raw fingerprint bytes. Each recipient contributes three
+separately length-prefixed byte strings: fingerprint, ML-KEM ciphertext, and
+encrypted AES key.
 
 The Majik Signature V2 content hash is computed over these transcript bytes
 using the algorithm declared by the signature record. A content-hash mismatch
@@ -360,9 +361,11 @@ facade and the explicit V1 entry point.
 
 ## 8. Parsing, verification, and trust
 
-The artifact parser checks container framing, bounded input, CBOR structure,
-schema fields, byte lengths, namespace registration, key relationships,
-transcript binding, and cross-field consistency. Structural parsing and
+The complete artifact parser checks container framing, bounded input, CBOR
+structure, schema fields, byte lengths, namespace registration, key
+relationships, transcript binding, and cross-field consistency. The lightweight
+`isMUID()` and `getVersion()` helpers only inspect the magic prefix and header
+version; they do not validate the complete container. Structural parsing and
 cryptographic verification are distinct operations.
 
 - `MajikUniversalIDMUID.from()` parses the current V2 artifact.
