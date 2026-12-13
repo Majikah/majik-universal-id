@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
 import { MajikUniversalID } from "../../../src/majik-universal-id";
 import { MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
-import { MajikSignatureRecordV1 } from "@majikah/majik-signature";
+import { MajikSignature, MajikSignatureRecordV1 } from "@majikah/majik-signature";
 import { diditMapper } from "../../../src/core/didit/webhook";
 
 import {
