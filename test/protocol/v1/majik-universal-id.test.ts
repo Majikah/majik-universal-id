@@ -616,7 +616,7 @@ describe("MajikUniversalID", () => {
   describe("Historical Trust Boundaries and Key Generation Ledger", () => {
     let majikId: MajikUniversalID;
     let oldKey: MajikKey;
-    let historicalSig: MajikSignature;
+    let historicalSig: MajikSignatureRecordV1;
     let oldKeyBundleHash: string;
 
     beforeEach(async () => {
