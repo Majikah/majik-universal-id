@@ -280,7 +280,43 @@ lengths.
 
 ## 7. JSON and split-persistence representations
 
-### 7.1 V2 full JSON
+### 7.1 V1 compact projection and split bundle
+
+The V1 split-persistence bundle has the logical shape:
+
+~~~typescript
+interface MajikUniversalIDBundle {
+  version: 1;
+  compact: MajikUniversalIDCompactJSON;
+  muid: Blob | Uint8Array | ArrayBuffer;
+}
+~~~
+
+The compact record has `compact_version: 1` and retains the historical
+`identity_version: 1 | 2`. It contains identity and account coordinates,
+the public X25519 key, user reference, public profile and Didit metadata,
+settings, timestamps, integrity hash, and the non-cryptographic key metadata
+`kdf_version` and `registered_at`. It deliberately omits the complete
+signing-key bundle, full identity signature, and encrypted private envelope.
+Its private-info field is exactly `{ encrypted: true }`.
+
+The companion version-1 `.muid` artifact carries the namespaced key set,
+compact hybrid signature, and encrypted MajikEnvelope v3. The compact row
+alone is not a complete identity and must not be passed to `fromJSON()`.
+Reconstruct through `fromBundle()`.
+
+V1 bundle reconstruction validates the plain-object bundle and compact schema,
+parses the artifact, cross-checks the identity ID and key-set fingerprint,
+checks that the signature signer matches the fingerprint, compares the core
+public keys and signing-key metadata, and validates private-envelope state.
+It then verifies the historical identity hash and hybrid identity attestation
+before returning the domain identity. The legacy parser normalizes historical
+timestamp representations before signature verification. A supplied key may
+be used for an in-memory private-info decryption attempt; decryption failure
+does not change the persisted representation.
+
+### 7.2 V2 full JSON
+
 
 The V2 full-JSON compatibility form retains the profile and verification
 metadata needed by existing integrations. It contains `protocol_version: 2`,
@@ -294,7 +330,7 @@ and for the Signature V2 identity attestation. The loader validates the
 compatibility projection against the artifact before returning a domain
 identity.
 
-### 7.2 Compact projection and bundle
+### 7.3 Compact projection and bundle
 
 The V2 bundle has the logical shape:
 
