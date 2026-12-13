@@ -84,11 +84,16 @@ export interface CreateUniversalIDV2Options extends CreateUniversalIDOptions {
   hashAlgorithm?: HashAlgorithmId;
 }
 
-export interface MajikUniversalIDV2JSON extends MajikUniversalIDJSON {
+export type MajikUniversalIDV2JSON = Omit<
+  MajikUniversalIDJSON,
+  "signature" | "signing_key_set"
+> & {
   protocol_version: 2;
-  /** Complete V2 artifact, encoded as canonical Base64 for full-JSON compatibility. */
+  /** Legacy Signature V1 bridge used only to rebuild the internal compatibility projection. */
+  compatibility_signature_v1: MajikIDSignature;
+  /** Complete, authoritative V2 artifact, encoded as canonical Base64. */
   muid_v2: string;
-}
+};
 
 export interface MajikUniversalIDV2CompactJSON extends MajikUniversalIDCompactJSON {
   protocol_version: 2;
@@ -518,7 +523,11 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) return this.#legacy.toJSON();
 
     const legacy = this.#legacy.toJSON();
-    const { signing_key_set: _signingKeySet, ...compatibility } = legacy;
+    const {
+      signing_key_set: _signingKeySet,
+      signature: legacySignature,
+      ...compatibility
+    } = legacy;
     return {
       ...compatibility,
       // The V2 artifact is the authoritative carrier for the namespaced key
@@ -529,6 +538,7 @@ export class MajikUniversalIDV2 {
         private: { encrypted: true },
       },
       protocol_version: 2,
+      compatibility_signature_v1: legacySignature,
       muid_v2: bytesToBase64(this.#artifact.toBytes()),
     };
   }
@@ -606,6 +616,16 @@ export class MajikUniversalIDV2 {
       throw new TypeError("V2 full JSON must not duplicate signing_key_set outside the MUID artifact");
     }
     if (
+      !raw.compatibility_signature_v1 ||
+      typeof raw.compatibility_signature_v1 !== "object" ||
+      Array.isArray(raw.compatibility_signature_v1)
+    ) {
+      throw new TypeError("V2 full JSON is missing its Signature V1 compatibility bridge");
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, "signature")) {
+      throw new TypeError("V2 full JSON must store the legacy bridge as compatibility_signature_v1");
+    }
+    if (
       !raw.metadata ||
       typeof raw.metadata !== "object" ||
       Array.isArray(raw.metadata) ||
@@ -633,7 +653,9 @@ export class MajikUniversalIDV2 {
     const document = artifact.toJSON();
     const legacyInput = { ...raw } as Record<string, unknown>;
     delete legacyInput.protocol_version;
+    delete legacyInput.compatibility_signature_v1;
     delete legacyInput.muid_v2;
+    legacyInput.signature = raw.compatibility_signature_v1;
     legacyInput.identity_version = 2;
     legacyInput.signing_key_set = v2KeySetToLegacy(document.signingKey);
     const legacyMetadata = legacyInput.metadata as Record<string, unknown>;
