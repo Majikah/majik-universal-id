@@ -634,6 +634,7 @@ export function deriveIDTier(passedStages: DiditStage[]): IDTier {
   return IDTier.UNVERIFIED;
 }
 
+/** Returns the ordered verification stages whose Didit status is PASSED. */
 export function computePassedStages(didit: DiditVerification): DiditStage[] {
   const passed: DiditStage[] = [];
   if (didit.id_verification?.status === DiditStageStatus.PASSED)

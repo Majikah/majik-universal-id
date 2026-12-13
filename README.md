@@ -33,6 +33,7 @@ The package retains an explicit V1 compatibility API for historical identities, 
     - [1. Create the bundle](#1-create-the-bundle)
     - [2. Reconstruct and verify](#2-reconstruct-and-verify)
   - [Full JSON and Base64 compatibility](#full-json-and-base64-compatibility)
+  - [Migrating legacy identities to V2](#migrating-legacy-identities-to-v2)
   - [Working with private information](#working-with-private-information)
   - [Signing and verification](#signing-and-verification)
     - [Sign content](#sign-content)
@@ -94,8 +95,9 @@ The implementation is organized by protocol generation:
 - Historical integrations can import `MajikUniversalIDV1` and
   `MajikUniversalIDMUIDV1` from the root, or use
   `@majikah/majik-universal-id/v1`.
-- The V2 framing, payload, key registry, attestation and transcript are
-  specified in [MUID_V2_SPEC.md](./MUID_V2_SPEC.md).
+- The normative V1 and V2 framing, payload schemas, key registries, attestations,
+  transcript construction, limits and migration rules are consolidated in
+  [MUID_SPEC.md](./MUID_SPEC.md).
 - `src/core` contains shared domain, schema, validation, Didit, and utility
   code that is not owned by a single wire protocol.
 
@@ -288,6 +290,42 @@ const restoredFromBase64 = await MajikUniversalID.fromBase64(encoded);
 
 For V2 full JSON, `muid_v2` is the authoritative Base64 artifact; `compatibility_signature_v1` and the profile fields are retained for existing integrations. The encrypted envelope and full key set are not duplicated in JSON. The loader verifies the V2 artifact before rebuilding the internal compatibility model. Historical V1 full JSON remains accepted without migration.
 
+## Migrating legacy identities to V2
+
+The root API can load historical V1 JSON records and version-1 split bundles.
+Loading preserves the original V1 protocol and signatures by default; it does
+not silently upgrade or re-sign the identity.
+
+Migration is explicit and requires the matching, unlocked MajikKey:
+
+~~~typescript
+const migrated = await MajikUniversalID.fromBundle(legacyBundle, {
+  key: boundUnlockedKey,
+  migrateToV2: true,
+});
+
+// The same option is supported by fromJSON().
+const migratedFromJSON = await MajikUniversalID.fromJSON(legacyJSON, {
+  key: boundUnlockedKey,
+  migrateToV2: true,
+});
+
+// An already-loaded V1 facade can be migrated in place.
+await legacyIdentity.migrateToV2(boundUnlockedKey);
+~~~
+
+Migration verifies that the supplied key matches the identity's existing
+signer. When the historical identity uses hash profile 1, the compatibility
+projection is upgraded and re-signed using Signature V1 semantics; a separate
+Signature V2 attestation is then created over the canonical V2 identity
+transcript. The facade changes to V2 only after both signatures verify.
+Migration is idempotent for an identity already represented by V2.
+
+A public-only artifact is not sufficient to migrate: the original matching
+private key is required to produce new signatures. Failed migration leaves
+the facade's existing protocol state unchanged, and the source JSON or bundle
+is not modified.
+
 ## Working with private information
 
 ```typescript
@@ -370,7 +408,7 @@ The binary container is independent of the domain model. The root `MajikUniversa
 
 V1 payloads contain the legacy compact hybrid identity signature. V2 payloads contain a complete Majik Signature V2 record as its own CBOR byte string. Both carry the namespaced key registry and optional encrypted MajikEnvelope v3. Cryptographic values are CBOR byte strings. The registered media type is `application/vnd.majikah.muid`; the file extension is `.muid`.
 
-The parser rejects unsupported framing, malformed CBOR, trailing data, invalid UTF-8, excessive nesting, and oversized input. See [MUID_SPEC.md](./MUID_SPEC.md) for V1 and [MUID_V2_SPEC.md](./MUID_V2_SPEC.md) for V2.
+The parser rejects unsupported framing, malformed CBOR, trailing data, invalid UTF-8, excessive nesting, and oversized input. See the consolidated [MUID_SPEC.md](./MUID_SPEC.md) for both protocol generations.
 
 ### Low-level artifact API
 
@@ -407,7 +445,7 @@ The SDK's parsers enforce structural and size limits. Those checks do not replac
 
 ## API reference
 
-The exported TypeScript declarations and JSDoc are the reference for method signatures and detailed types. The main public APIs are:
+The exported TypeScript declarations and source JSDoc are authoritative for exact method signatures and detailed types. See [API_REFERENCE.md](./API_REFERENCE.md) for package entry points, API groupings, and migration behavior. The main public APIs are:
 
 | API | Purpose |
 |---|---|
@@ -429,14 +467,21 @@ The exported TypeScript declarations and JSDoc are the reference for method sign
 
 ## Compatibility and versioning
 
-- Package release: **2.0.0**; root creation/signing API defaults to MUID protocol V2.
-- Current binary container/payload version: **2**; V1 version-1 artifacts remain readable through explicit legacy APIs.
+- Package version: **2.0.0** (pre-release review); root creation/signing API defaults to MUID protocol V2.
+- Current binary container/payload version: **2**; the version-aware domain facade can reconstruct V1 records and bundles using the original V1 verification path.
 - Current identity attestation: **Majik Signature V2** with the hash algorithm recorded in the signature.
 - Current private-info envelope: **MajikEnvelope v3** using the existing ML-KEM-768 profile.
 - Historical `identity_version: 1|2`, Signature V1 records, and V1 bundles remain supported.
 - Use `MajikUniversalIDV1`, `MajikUniversalIDMUIDV1`, or the `/v1` package entry point for explicit legacy workflows.
 
-Container, payload, identity, signature, key-set, and envelope versions are separate compatibility coordinates.
+Container, payload, historical identity hash, protocol, signature, key-set, and envelope versions are separate compatibility coordinates. See the version matrix in [MUID_SPEC.md](./MUID_SPEC.md).
+
+## Related documentation
+
+- [Unified protocol specification](./MUID_SPEC.md)
+- [API reference](./API_REFERENCE.md)
+- [Changelog](./CHANGELOG.md)
+- [Release procedure](./RELEASE.md)
 
 ## Related packages
 
@@ -447,7 +492,7 @@ Container, payload, identity, signature, key-set, and envelope versions are sepa
 
 ## Contributing
 
-Issues and pull requests are welcome. For protocol changes, update the relevant tests and `MUID_SPEC.md` alongside the implementation. Avoid changing canonical hash or signature inputs without an explicit identity-version migration plan.
+Issues and pull requests are welcome. For protocol changes, update the relevant tests, source JSDoc, `API_REFERENCE.md`, and unified `MUID_SPEC.md` alongside the implementation. Avoid changing canonical hash or signature inputs without an explicit protocol/profile change and migration plan.
 
 
 ## License
