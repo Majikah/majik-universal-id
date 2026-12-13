@@ -23,6 +23,16 @@
       "types": "./dist/protocol/v1/index.d.ts",
       "import": "./dist/protocol/v1/index.js",
       "default": "./dist/protocol/v1/index.js"
+    },
+    "./v2": {
+      "types": "./dist/protocol/v2/index.d.ts",
+      "import": "./dist/protocol/v2/index.js",
+      "default": "./dist/protocol/v2/index.js"
+    },
+    "./protocol/v2": {
+      "types": "./dist/protocol/v2/index.d.ts",
+      "import": "./dist/protocol/v2/index.js",
+      "default": "./dist/protocol/v2/index.js"
     }
   },
   "files": [
@@ -63,7 +73,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "update": "npm i @majikah/majik-envelope@latest @majikah/majik-key@latest @majikah/majik-signature@latest",
-    "test:v1": "vitest run test/protocol/v1"
+    "test:v1": "vitest run test/protocol/v1",
+    "test:v2": "vitest run test/protocol/v2"
   },
   "dependencies": {
     "@majikah/majik-envelope": "^0.3.0",
