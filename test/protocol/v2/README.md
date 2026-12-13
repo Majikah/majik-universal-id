@@ -1,6 +1,7 @@
-# MUID protocol tests
+# MUID protocol V2 tests
 
-Protocol-specific regression suites live alongside the matching source
-protocol. The V1 suite covers the current implementation and historical
-identity v1/v2 compatibility. The V2 suite will be added with the new protocol
-implementation; it must include version-dispatch and downgrade-resistance tests.
+V2 tests cover the independent version-2 container and payload, the canonical
+identity transcript, algorithm-agile Majik Signature V2 attestation handling,
+key-registry consistency, bounded CBOR parsing, malformed framing, and
+cross-version rejection. V1 fixtures and tests remain frozen under
+`test/protocol/v1`.
