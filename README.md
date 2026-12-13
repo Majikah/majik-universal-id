@@ -10,7 +10,7 @@
 
 The package retains an explicit V1 compatibility API for historical identities, Signature V1 records, and the original binary container. The root API now creates and verifies V2 identities by default; loading a historical V1 record does not silently migrate or re-sign it.
 
-> **Release:** 2.0.0  
+> **Target release:** 2.0.0 (pre-release review)  
 > **Package:** `@majikah/majik-universal-id`  
 > **License:** Apache-2.0
 
@@ -46,6 +46,7 @@ The package retains an explicit V1 compatibility API for historical identities, 
   - [Validation and security boundaries](#validation-and-security-boundaries)
   - [API reference](#api-reference)
   - [Compatibility and versioning](#compatibility-and-versioning)
+  - [Related documentation](#related-documentation)
   - [Related packages](#related-packages)
   - [Contributing](#contributing)
   - [License](#license)

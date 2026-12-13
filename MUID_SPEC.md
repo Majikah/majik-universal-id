@@ -116,7 +116,9 @@ V1 requires the four core namespaces:
 Every identifier MUST be a registered `KeyId` from
 `@majikah/majik-key`. Unknown identifiers and duplicate entries are rejected.
 Entries are emitted in ordinal identifier order. The identity fingerprint is
-SHA-256 of the raw X25519 public key.
+SHA-256 of the raw X25519 public key. The V1 registry is bounded to 64
+entries; identifiers are at most 128 characters and each raw public-key
+value is at most 16 KiB. The registry includes all four required core entries.
 
 The domain mutation APIs require the currently bound, unlocked `MajikKey`.
 Each add, remove, or update increments `keysVersion`, recalculates the
@@ -131,11 +133,15 @@ The V1 `signature` field is the compact Signature V1 identity projection.
 Signer public keys are resolved from the V1 key registry rather than copied
 into the signature record.
 
-Its cryptographic values include the signer fingerprint, content hash,
-Ed25519 signature, and ML-DSA-87 signature. The signer fingerprint MUST equal
-the registry fingerprint. Signature V1 semantics remain in force for all
-historical V1 identity records, even when an application uses Majik Signature
-2.x; callers must use the explicit V1 handler for these records.
+Its CBOR-native cryptographic values have fixed sizes: signer fingerprint
+32 bytes, content hash 32 bytes, Ed25519 signature 64 bytes, and FIPS 204
+ML-DSA-87 signature 4,627 bytes. Optional allowlist, version-chain, and
+session-context hashes are 32 bytes each. The advisory content type and
+signature timestamp are text. The signer fingerprint MUST equal the registry
+fingerprint. Signature V1 semantics remain in force for all historical V1
+identity records, even when an application uses Majik Signature 2.x; callers
+must use the explicit V1 handler for these records. The serialized identity
+signature is bounded to 64 KiB.
 
 ### 3.3 V1 encrypted private information
 
@@ -143,10 +149,12 @@ The optional `private_info` value is MajikEnvelope v3 represented with
 CBOR-native byte strings. It supports the existing single-recipient and
 group-recipient envelope shapes.
 
-The single-recipient payload contains an IV, AES-GCM ciphertext (including
-its authentication tag), and ML-KEM-768 encapsulation ciphertext. Group
-payloads contain the IV, AES-GCM ciphertext, and recipient entries with
-fingerprints, ML-KEM ciphertexts, and encrypted AES keys.
+The single-recipient payload contains a 12-byte IV, AES-GCM ciphertext
+(including its 16-byte authentication tag), and 1,088-byte ML-KEM-768
+encapsulation ciphertext. Group payloads contain the same IV and ciphertext,
+plus up to 128 recipient entries. Each recipient entry contains a 32-byte
+fingerprint, 1,088-byte ML-KEM ciphertext, and 32-byte encrypted AES key.
+The encrypted ciphertext is bounded to 16 MiB.
 
 The envelope fingerprint MUST match the MUID registry fingerprint. Group
 recipient entries MUST be unique and are serialized in fingerprint order.
@@ -182,11 +190,13 @@ positive uint32 `keysVersion`, and an array of `{ id, publicKey }` entries.
 
 Every key ID MUST be registered in Majik Key's `KeyId` namespace. Duplicate
 identifiers are forbidden; entries are normalized into ordinal identifier
-order. The registry is limited to 64 entries, each ID to 128 characters, and
-each raw public key to 16 KiB.
+order. The registry contains between 2 and 64 entries, each ID is at most
+128 characters, and each raw public key is non-empty and at most 16 KiB.
 
 The registry MUST contain `classic:x25519`. Its public key is exactly 32
-bytes, and the fingerprint MUST equal SHA-256 of those raw bytes. Other
+bytes, and the fingerprint MUST equal SHA-256 of those raw bytes. The identity
+ID, user ID, account ID, and non-null username are each limited to 256
+characters. Other
 registered public-key entries are not constrained to V1's fixed four-key
 profile. A namespace being registered does not itself guarantee that its
 algorithm is enabled or usable by the runtime; Majik Key and Majik Signature
@@ -333,7 +343,13 @@ key registry before treating the identity as externally trusted. Server-side
 authorization, tenant policy, revocation, and persistence concurrency remain
 application responsibilities.
 
-## 9. Input bounds and security requirements
+## 9. Encoding, input bounds, and security requirements
+
+Both payload generations use CBOR maps and native byte strings. V1 normalizes
+key-entry ordering, but the codec does not claim to emit RFC 8949 deterministic
+CBOR. V2 identity signing does not depend on map ordering: it hashes the
+separately specified canonical transcript. Readers consume exactly one root
+CBOR item and reject trailing data.
 
 The current implementation applies the following principal bounds:
 
@@ -350,7 +366,7 @@ The current implementation applies the following principal bounds:
 | Key identifier length | 128 characters |
 | Raw public-key entry | 16 KiB |
 | V2 Signature CBOR record | 2 MiB |
-| V2 identity ID | 256 characters |
+| V2 identity/ownership text fields (ID, user ID, account ID, username) | 256 characters |
 | V1 group recipients | 128 |
 | V1 encrypted ciphertext | 16 MiB |
 
