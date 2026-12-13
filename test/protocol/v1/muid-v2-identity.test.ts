@@ -3,7 +3,7 @@ import { MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
 import { MajikSignature } from "@majikah/majik-signature";
 import { SignatureAlgorithm } from "../../../src/core/enums.js";
-import { MajikUniversalID } from "../../../src/majik-universal-id.js";
+import { MajikUniversalID } from "../../../src/protocol/v1/majik-universal-id.js";
 import {
   computeIDHash,
   computeMUIDIdentityHashV2,

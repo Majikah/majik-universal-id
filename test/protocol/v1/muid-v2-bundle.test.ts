@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MajikSignature } from "@majikah/majik-signature";
 import { MajikUser } from "@thezelijah/majik-user";
-import { MajikUniversalID } from "../../../src/majik-universal-id";
-import { MajikUniversalIDMUID } from "../../../src/majik-universal-id-muid";
+import { MajikUniversalID } from "../../../src/protocol/v1/majik-universal-id.js";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid.js";
 import { SignatureAlgorithm } from "../../../src/core/enums";
 import { MajikUniversalIDIntegrityError } from "../../../src/core/errors";
 import { computeIDHash, objectToBase64 } from "../../../src/core/utils";

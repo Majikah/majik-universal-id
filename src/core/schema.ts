@@ -1,4 +1,4 @@
-import type { MUIDSigningKeyJSON } from "./muid/types.js";
+import type { MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
 /**
  * src/core/schema.ts
  *

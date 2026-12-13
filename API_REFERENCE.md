@@ -14,24 +14,36 @@ are maintained in the exported declaration files and source JSDoc.
 | `@majikah/majik-universal-id/v1` | V1 compatibility domain and artifact APIs |
 | `@majikah/majik-universal-id/protocol/v1` | Equivalent explicit V1 protocol entry point |
 
-The root `MajikUniversalID` and `MajikUniversalIDMUID` names resolve to V2.
-The root aliases `MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` resolve
-to V1. The V1 and V2 namespaces expose the corresponding version-local
-exports.
+The root `MajikUniversalID` is a stable, static orchestrator. It defaults new operations to V2, exposes the concrete handlers at `MajikUniversalID.v1` and `MajikUniversalID.v2`, and loads V1 or V2 records without implicit protocol conversion. The root `MajikUniversalIDMUID` name remains the latest V2 artifact parser. Explicit root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`, `MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
 
 ## Domain identity
 
-### `MajikUniversalID` / `MajikUniversalIDV2`
+### Root orchestrator — `MajikUniversalID`
 
-The version-aware root facade creates V2 identities and can reconstruct
-historical V1 records without silently migrating them.
+The root class is a static, version-aware orchestrator. Unsuffixed creation
+uses V2. Its deserialization methods delegate to the version-aware V2 facade,
+which preserves V1 records and bundles on their original protocol unless
+migration is explicitly requested.
 
 | API | Use |
 |---|---|
+| `currentProtocolVersion` | Default protocol used for new identities (currently 2) |
+| `v1`, `v2` | Direct access to the explicit V1 and V2 domain implementations |
+| `artifacts.v1`, `artifacts.v2` | Matching V1 and V2 binary artifact parsers |
 | `create(user, key, options)` | Create a new V2-attested identity |
-| `fromJSON(value, options?)` | Reconstruct a full JSON identity; supports explicit migration options |
+| `fromJSON(value, options?)` | Reconstruct V1 or V2 full JSON; optionally migrate V1 |
 | `fromBase64(value, options?)` | Reconstruct from Base64 full JSON |
-| `fromBundle(bundle, options?)` | Reconstruct from a compact projection plus binary artifact |
+| `fromBundle(bundle, options?)` | Reconstruct a versioned compact projection and artifact |
+| `getPublicKeys(input)`, `getPublicKey(input, namespace)` | Inspect V1 or V2 artifact key registries |
+
+### Returned identity instance — `MajikUniversalID` / `MajikUniversalIDV2`
+
+Factory and deserialization calls return the version-aware V2 facade. It
+retains the protocol of a loaded V1 identity until explicit migration.
+
+| API | Use |
+|---|---|
+| `protocolVersion`, `protocolArtifact` | Inspect the active protocol and authoritative artifact |
 | `migrateToV2(key)` | Explicitly migrate a loaded V1 identity using its matching unlocked key |
 | `toJSON()`, `toBase64()` | Export the full compatibility representation |
 | `toCompact()` | Export the queryable database projection |
@@ -61,7 +73,7 @@ Signature V1 semantics, and existing V1 serialized formats.
 
 ### `MajikUniversalIDMUID` / `MajikUniversalIDMUIDV2`
 
-The current artifact API parses and serializes MUID V2 binary files.
+The root `MajikUniversalIDMUID` parser handles MUID V2. Use `MajikUniversalID.artifacts.v1` or the explicit V1 export for historical V1 artifacts.
 
 | API | Use |
 |---|---|

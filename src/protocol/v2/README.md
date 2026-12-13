@@ -8,7 +8,7 @@ comparison and wire contract.
 
 ## Domain API
 
-New identities use the V2 domain facade:
+The stable root `MajikUniversalID` orchestrator delegates new identities to the V2 domain handler. Callers may also use the explicit `MajikUniversalID.v2` handler or the `/v2` package entry point. New identities use the V2 domain facade:
 
 ~~~typescript
 import { MajikUniversalID } from "@majikah/majik-universal-id";
