@@ -103,6 +103,10 @@ export interface MajikUniversalIDV2Bundle {
   muid: Uint8Array | ArrayBuffer | Blob;
 }
 
+type LegacySignFileResult = Awaited<ReturnType<MajikUniversalIDV1["signFile"]>>;
+type LegacyFileVerificationResult = Awaited<ReturnType<MajikUniversalIDV1["verifyFile"]>>;
+type LegacyContentSignature = Awaited<ReturnType<MajikUniversalIDV1["signContent"]>>;
+
 export interface RotateKeyWithSignerV2Options {
   reason: RotationReason;
   newAccountId: string;
@@ -814,7 +818,7 @@ export class MajikUniversalIDV2 {
     content: Uint8Array | string,
     key: MajikKey,
     options: SignOptionsV2 = {},
-  ): Promise<MajikSignatureRecordV2 | import("@majikah/majik-signature").MajikSignatureRecordV1> {
+  ): Promise<MajikSignatureRecordV2 | LegacyContentSignature> {
     if (!this.#artifact) {
       return this.#legacy.signContent(content, key, options as never);
     }
@@ -893,9 +897,9 @@ export class MajikUniversalIDV2 {
     file: FileLike,
     key: MajikKey,
     options: SignFileV2Options = {},
-  ): Promise<SignFileV2Result> {
+  ): Promise<SignFileV2Result | LegacySignFileResult> {
     if (!this.#artifact) {
-      return this.#legacy.signFile(file, key, options as never) as Promise<SignFileV2Result>;
+      return this.#legacy.signFile(file as Blob, key, options as never);
     }
     if (key.isLocked || key.fingerprint !== this.#artifact.toJSON().signingKey.fingerprint) {
       throw new Error("Signing key must be unlocked and match the active MUID identity");
@@ -923,9 +927,9 @@ export class MajikUniversalIDV2 {
   async verifyFile(
     file: FileLike,
     options: VerifyFileV2Options = {},
-  ): Promise<FileVerificationV2> {
+  ): Promise<FileVerificationV2 | LegacyFileVerificationResult> {
     if (!this.#artifact) {
-      return this.#legacy.verifyFile(file) as Promise<FileVerificationV2>;
+      return this.#legacy.verifyFile(file as Blob);
     }
     const { expectedSigners: _untrustedExpectedSigners, ...verificationOptions } = options;
     return MajikSignature.v2.verifyFile(file, {
