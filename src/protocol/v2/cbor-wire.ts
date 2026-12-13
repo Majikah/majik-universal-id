@@ -393,6 +393,14 @@ function validateSignature(
   signingKey: MUIDV2SigningKeyCBOR,
   transcript: Uint8Array,
 ): MajikSignatureRecordV2 {
+  // Enforce the MUID protocol boundary before the dependency parses any
+  // migrated V1 signature shape. V2 artifacts never accept V1 payloads.
+  const signatureInput = asRecord(input, "signature");
+  if (signatureInput.version !== 2 || signatureInput.payloadVersion !== 2) {
+    throw new TypeError(
+      "MUID V2 requires a Majik Signature V2 payloadVersion 2 record",
+    );
+  }
   const signature = MajikSignatureRecordV2.fromJSON(input);
   const json = signature.toJSON();
   if (json.payloadVersion !== 2) {
