@@ -10,7 +10,10 @@ export type {
   MajikUniversalIDV2Bundle,
   RotateKeyWithSignerV2Options,
 } from "./majik-universal-id.js";
-export { MajikUniversalIDMUIDV2 } from "./majik-universal-id-muid.js";
+export {
+  MajikUniversalIDMUIDV2,
+  MajikUniversalIDMUIDV2 as MajikUniversalIDMUID,
+} from "./majik-universal-id-muid.js";
 export type { MUIDV2FileLike } from "./majik-universal-id-muid.js";
 export { buildMUIDV2IdentityTranscript } from "./cbor-wire.js";
 export {
