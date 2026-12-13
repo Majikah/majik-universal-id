@@ -31,11 +31,13 @@ import type {
   MUIDV2SigningKeyJSON,
   MUIDV2PublicKey,
 } from "./types.js";
-import { assertSafeJSONInput, assertSafeJSONString } from "../v1/muid/input.js";
 import {
-  MAX_MUID_V2_FILE_BYTES,
-  MUID_V2_MAGIC_LENGTH,
-} from "./constants.js";
+  assertSafeJSONInput,
+  assertSafeJSONString,
+  decodeCanonicalBase64JSON,
+} from "../v1/muid/input.js";
+import { MAX_MUID_JSON_BYTES } from "../v1/muid/constants.js";
+import { MAX_MUID_V2_FILE_BYTES } from "./constants.js";
 
 import type {
   CreateUniversalIDOptions,
@@ -500,8 +502,18 @@ export class MajikUniversalIDV2 {
 
   toJSON(): MajikUniversalIDV2JSON | MajikUniversalIDJSON {
     if (!this.#artifact) return this.#legacy.toJSON();
+
+    const legacy = this.#legacy.toJSON();
+    const { signing_key_set: _signingKeySet, ...compatibility } = legacy;
     return {
-      ...this.#legacy.toJSON(),
+      ...compatibility,
+      // The V2 artifact is the authoritative carrier for the namespaced key
+      // set, encrypted envelope, and Signature V2 attestation. Do not duplicate
+      // those potentially large values in the compatibility JSON projection.
+      metadata: {
+        ...legacy.metadata,
+        private: { encrypted: true },
+      },
       protocol_version: 2,
       muid_v2: bytesToBase64(this.#artifact.toBytes()),
     };
@@ -576,17 +588,23 @@ export class MajikUniversalIDV2 {
     if (typeof raw.muid_v2 !== "string") {
       throw new TypeError("V2 identity JSON is missing its MUID V2 artifact");
     }
-    const legacyInput = { ...raw } as Record<string, unknown>;
-    delete legacyInput.protocol_version;
-    delete legacyInput.muid_v2;
-    const legacy = await MajikUniversalIDV1.fromJSON(
-      legacyInput as unknown as MajikUniversalIDJSON,
-      options,
-    );
+    if (
+      !raw.metadata ||
+      typeof raw.metadata !== "object" ||
+      Array.isArray(raw.metadata) ||
+      !raw.metadata.private ||
+      typeof raw.metadata.private !== "object" ||
+      raw.metadata.private.encrypted !== true ||
+      Object.keys(raw.metadata.private).some((key) => key !== "encrypted")
+    ) {
+      throw new TypeError(
+        "V2 full JSON must keep metadata.private to encrypted: true; the complete envelope belongs in muid_v2",
+      );
+    }
+
     const artifact = await MajikUniversalIDMUIDV2.from(
       decodeV2ArtifactBase64(raw.muid_v2),
     );
-    assertArtifactMatchesLegacy(artifact, legacy);
     const verification = await artifact.verifyIdentityAttestation();
     if (!verification.valid) {
       throw new Error(
@@ -594,6 +612,29 @@ export class MajikUniversalIDV2 {
           (verification.reason ? ": " + verification.reason : ""),
       );
     }
+
+    const document = artifact.toJSON();
+    const legacyInput = { ...raw } as Record<string, unknown>;
+    delete legacyInput.protocol_version;
+    delete legacyInput.muid_v2;
+    legacyInput.identity_version = 2;
+    legacyInput.signing_key_set = v2KeySetToLegacy(document.signingKey);
+    const legacyMetadata = legacyInput.metadata as Record<string, unknown>;
+    legacyInput.metadata = {
+      ...legacyMetadata,
+      private: {
+        encrypted: true,
+        ...(document.privateInfo !== undefined
+          ? { envelope: document.privateInfo as unknown as MajikEnvelopeJSON }
+          : {}),
+      },
+    };
+
+    const legacy = await MajikUniversalIDV1.fromJSON(
+      legacyInput as unknown as MajikUniversalIDJSON,
+      options,
+    );
+    assertArtifactMatchesLegacy(artifact, legacy);
     return MajikUniversalIDV2._proxy(legacy, artifact, true);
   }
 
@@ -601,8 +642,13 @@ export class MajikUniversalIDV2 {
     input: string,
     options?: FromJSONOptions,
   ): Promise<MajikUniversalIDV2> {
+    const value = decodeCanonicalBase64JSON(
+      input,
+      "MajikUniversalID Base64 JSON",
+      MAX_MUID_JSON_BYTES,
+    );
     return MajikUniversalIDV2.fromJSON(
-      base64ToObject<MajikUniversalIDJSON>(input),
+      value as MajikUniversalIDJSON,
       options,
     );
   }
