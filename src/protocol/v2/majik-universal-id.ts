@@ -255,7 +255,7 @@ export class MajikUniversalIDV2 {
     this.#attestationVerified = artifact ? attestationVerified : false;
   }
 
-  private static _proxy(
+  private static #proxy(
     legacy: MajikUniversalIDV1,
     artifact?: MajikUniversalIDMUIDV2,
     verified = false,
@@ -264,6 +264,9 @@ export class MajikUniversalIDV2 {
     let proxy: MajikUniversalIDV2;
     proxy = new Proxy(target, {
       get(current, property) {
+        if (typeof property === "string" && property.startsWith("_")) {
+          return undefined;
+        }
         if (Reflect.has(current, property)) {
           const value = Reflect.get(current, property, current);
           return typeof value === "function" ? value.bind(current) : value;
@@ -307,15 +310,15 @@ export class MajikUniversalIDV2 {
     options: CreateUniversalIDV2Options,
   ): Promise<MajikUniversalIDV2> {
     const legacy = await MajikUniversalIDV1.create(user, key, options);
-    const artifact = await MajikUniversalIDV2._createArtifact(
+    const artifact = await MajikUniversalIDV2.#createArtifact(
       legacy,
       key,
       options,
     );
-    return MajikUniversalIDV2._proxy(legacy, artifact, true);
+    return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
-  private static async _createArtifact(
+  private static async #createArtifact(
     legacy: MajikUniversalIDV1,
     key: MajikKey,
     options: Pick<CreateUniversalIDV2Options, "signatureAlgorithms" | "hashAlgorithm"> = {},
@@ -374,7 +377,7 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
-  private static async _createArtifactWithSigner(
+  private static async #createArtifactWithSigner(
     legacy: MajikUniversalIDV1,
     accountId: string,
     sign: RotateKeyWithSignerV2Options["signV2"],
@@ -422,14 +425,14 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
-  private async _cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
+  private async #cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
     return MajikUniversalIDV1.fromJSON(
       this.#legacy.toJSON(),
       key ? { key } : undefined,
     );
   }
 
-  private _replaceState(
+  private #replaceState(
     legacy: MajikUniversalIDV1,
     artifact: MajikUniversalIDMUIDV2,
   ): void {
@@ -445,11 +448,6 @@ export class MajikUniversalIDV2 {
 
   get protocolArtifact(): MajikUniversalIDMUIDV2 | undefined {
     return this.#artifact;
-  }
-
-  /** Explicit V1 domain adapter for compatibility-only methods and migrations. */
-  get legacyModel(): MajikUniversalIDV1 {
-    return this.#legacy;
   }
 
   get id(): string { return this.#legacy.id; }
@@ -619,7 +617,7 @@ export class MajikUniversalIDV2 {
         raw as MajikUniversalIDJSON,
         options,
       );
-      return MajikUniversalIDV2._proxy(legacy);
+      return MajikUniversalIDV2.#proxy(legacy);
     }
 
     if (typeof raw.muid_v2 !== "string") {
@@ -687,7 +685,7 @@ export class MajikUniversalIDV2 {
       options,
     );
     assertArtifactMatchesLegacy(artifact, legacy);
-    return MajikUniversalIDV2._proxy(legacy, artifact, true);
+    return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
   static async fromBase64(
@@ -734,7 +732,7 @@ export class MajikUniversalIDV2 {
     const muidValue = descriptors.muid?.value;
     if (bundleVersion === 1) {
       const legacy = await MajikUniversalIDV1.fromBundle(bundle as MajikUniversalIDBundle, options);
-      return MajikUniversalIDV2._proxy(legacy);
+      return MajikUniversalIDV2.#proxy(legacy);
     }
     if (bundleVersion !== 2) {
       throw new TypeError("Unsupported MajikUniversalID bundle version");
@@ -828,7 +826,7 @@ export class MajikUniversalIDV2 {
           (verification.reason ? ": " + verification.reason : ""),
       );
     }
-    return MajikUniversalIDV2._proxy(legacy, artifact, true);
+    return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
   static async getPublicKeys(
@@ -1105,11 +1103,11 @@ export class MajikUniversalIDV2 {
 
   async updateUsername(username: string | null, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Username updates on V1 identities use the V1 API");
-    const next = await this._cloneLegacy(key);
+    const next = await this.#cloneLegacy(key);
     next.username = username;
-    const artifact = await MajikUniversalIDV2._createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return this;
   }
 
@@ -1119,11 +1117,11 @@ export class MajikUniversalIDV2 {
     publicKey?: Uint8Array,
   ): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy(key);
+    const next = await this.#cloneLegacy(key);
     await next.addPublicKey(namespace, key, publicKey);
-    const artifact = await MajikUniversalIDV2._createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return this;
   }
 
@@ -1133,21 +1131,21 @@ export class MajikUniversalIDV2 {
     publicKey?: Uint8Array,
   ): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy(key);
+    const next = await this.#cloneLegacy(key);
     await next.updatePublicKey(namespace, key, publicKey);
-    const artifact = await MajikUniversalIDV2._createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return this;
   }
 
   async removePublicKey(namespace: KeyId, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy(key);
+    const next = await this.#cloneLegacy(key);
     await next.removePublicKey(namespace, key);
-    const artifact = await MajikUniversalIDV2._createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return this;
   }
 
@@ -1160,11 +1158,11 @@ export class MajikUniversalIDV2 {
     rotationCertificate?: import("@majikah/majik-signature").MajikSignatureJSON;
   }> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy();
+    const next = await this.#cloneLegacy();
     const result = await next.rotateKey(user, newKey, options);
-    const artifact = await MajikUniversalIDV2._createArtifact(next, newKey);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, newKey);
     assertArtifactMatchesLegacy(artifact, next);
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return result;
   }
 
@@ -1177,16 +1175,16 @@ export class MajikUniversalIDV2 {
     rotationCertificate?: import("@majikah/majik-signature").MajikSignatureJSON;
   }> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
-    const next = await this._cloneLegacy();
+    const next = await this.#cloneLegacy();
     const { signV2, ...legacyOptions } = options;
     const result = await next.rotateKeyWithSigner(user, newKey, legacyOptions);
-    const artifact = await MajikUniversalIDV2._createArtifactWithSigner(
+    const artifact = await MajikUniversalIDV2.#createArtifactWithSigner(
       next,
       options.newAccountId,
       signV2,
       new Date().toISOString(),
     );
-    this._replaceState(next, artifact);
+    this.#replaceState(next, artifact);
     return result;
   }
 }
