@@ -18,16 +18,32 @@ The root `MajikUniversalID` is a stable, static orchestrator. It defaults new op
 
 ## Domain identity
 
-### `MajikUniversalID` / `MajikUniversalIDV2`
+### Root orchestrator — `MajikUniversalID`
 
-The root orchestrator is static-only. Factory and deserialization calls return the version-aware identity instance backed by `MajikUniversalIDV2`; historical V1 state is retained inside that facade when a V1 record is loaded.
+The root class is a static, version-aware orchestrator. Unsuffixed creation
+uses V2. Its deserialization methods delegate to the version-aware V2 facade,
+which preserves V1 records and bundles on their original protocol unless
+migration is explicitly requested.
 
 | API | Use |
 |---|---|
-| `currentProtocolVersion` | The default protocol generation used by unsuffixed creation (currently 2) |\n| `v1`, `v2` | Direct access to the explicit V1 and V2 domain implementations |\n| `artifacts.v1`, `artifacts.v2` | Direct access to the matching V1 and V2 binary artifact parsers |\n| `create(user, key, options)` | Create a new V2-attested identity |
-| `fromJSON(value, options?)` | Reconstruct a full JSON identity; supports explicit migration options |
+| `currentProtocolVersion` | Default protocol used for new identities (currently 2) |
+| `v1`, `v2` | Direct access to the explicit V1 and V2 domain implementations |
+| `artifacts.v1`, `artifacts.v2` | Matching V1 and V2 binary artifact parsers |
+| `create(user, key, options)` | Create a new V2-attested identity |
+| `fromJSON(value, options?)` | Reconstruct V1 or V2 full JSON; optionally migrate V1 |
 | `fromBase64(value, options?)` | Reconstruct from Base64 full JSON |
-| `fromBundle(bundle, options?)` | Reconstruct from a compact projection plus binary artifact |
+| `fromBundle(bundle, options?)` | Reconstruct a versioned compact projection and artifact |
+| `getPublicKeys(input)`, `getPublicKey(input, namespace)` | Inspect V1 or V2 artifact key registries |
+
+### Returned identity instance — `MajikUniversalID` / `MajikUniversalIDV2`
+
+Factory and deserialization calls return the version-aware V2 facade. It
+retains the protocol of a loaded V1 identity until explicit migration.
+
+| API | Use |
+|---|---|
+| `protocolVersion`, `protocolArtifact` | Inspect the active protocol and authoritative artifact |
 | `migrateToV2(key)` | Explicitly migrate a loaded V1 identity using its matching unlocked key |
 | `toJSON()`, `toBase64()` | Export the full compatibility representation |
 | `toCompact()` | Export the queryable database projection |

@@ -19,7 +19,8 @@ All notable changes to this project are documented here.
   state replacement, and idempotent handling of already-V2 identities.
 - Bounded input validation and adversarial regression coverage across V1/V2
   codecs, domain reconstruction, and migration flows.
-- Expanded JSDoc coverage and a unified protocol specification.\n- A stable root orchestrator with explicit V1/V2 domain handlers and version-specific artifact handlers.
+- Expanded JSDoc coverage and a unified protocol specification.
+- A stable root orchestrator with explicit V1/V2 domain handlers and version-specific artifact handlers.
 
 ### Changed
 

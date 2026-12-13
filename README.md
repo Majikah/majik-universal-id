@@ -73,7 +73,8 @@ MUID exposes a stable root orchestrator and two version-owned protocol implement
 
 | Layer | Purpose | Main API |
 |---|---|---|
-| Root orchestrator | Version-aware identity factories, loading, and protocol-handler selection | `MajikUniversalID` |\n| Domain identity | Identity lifecycle, integrity, attestation, private information, signing and verification | `MajikUniversalID.v1`, `MajikUniversalID.v2` |
+| Root orchestrator | Version-aware identity factories, loading, and protocol-handler selection | `MajikUniversalID` |
+| Domain identity | Identity lifecycle, integrity, attestation, private information, signing and verification | `MajikUniversalID.v1`, `MajikUniversalID.v2` |
 | Binary artifact | Framing, CBOR encoding and structural parsing | `MajikUniversalIDMUID` |
 | Compact persistence | Queryable database projection | `toCompact()` |
 | Split persistence | Compact projection plus companion artifact | `toBundle()`, `fromBundle()` |
@@ -90,9 +91,8 @@ The implementation is organized by protocol generation:
 - `src/protocol/v2` contains the current domain facade, canonical identity
   transcript, version-2 key registry, Majik Signature V2 attestation adapter,
   and MUID container/payload V2.
-- The package root exports a stable `MajikUniversalID` orchestrator, following the versioned-handler pattern used by Majik Signature.
-  The explicit `@majikah/majik-universal-id/v2` and
-  `@majikah/majik-universal-id/protocol/v2` entry points expose the same API.
+- The package root exports a stable `MajikUniversalID` orchestrator, following the versioned-handler pattern used by Majik Signature. Unsuffixed creation uses V2; `MajikUniversalID.v1` and `MajikUniversalID.v2` expose the concrete domain handlers.
+  The explicit `@majikah/majik-universal-id/v1`, `/v2`, and protocol entry points expose the corresponding implementations.
 - Historical integrations can import `MajikUniversalIDV1` and
   `MajikUniversalIDMUIDV1` from the root, or use
   `@majikah/majik-universal-id/v1`.
