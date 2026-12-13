@@ -1,4 +1,15 @@
-/** Public MUID protocol V2 artifact API and wire-contract types. */
+/** Public MUID protocol V2 domain and binary-artifact APIs. */
+export {
+  MajikUniversalIDV2,
+  MajikUniversalIDV2 as MajikUniversalID,
+} from "./majik-universal-id.js";
+export type {
+  CreateUniversalIDV2Options,
+  MajikUniversalIDV2JSON,
+  MajikUniversalIDV2CompactJSON,
+  MajikUniversalIDV2Bundle,
+  RotateKeyWithSignerV2Options,
+} from "./majik-universal-id.js";
 export { MajikUniversalIDMUIDV2 } from "./majik-universal-id-muid.js";
 export type { MUIDV2FileLike } from "./majik-universal-id-muid.js";
 export { buildMUIDV2IdentityTranscript } from "./cbor-wire.js";
