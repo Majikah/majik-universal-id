@@ -927,6 +927,19 @@ export class MajikUniversalIDV2 {
     };
   }
 
+  verifyText(
+    text: string,
+    signature:
+      | MajikSignatureRecordV2
+      | import("@majikah/majik-signature").MajikSignatureV2JSON
+      | import("@majikah/majik-signature").MajikSignatureRecordV1
+      | import("@majikah/majik-signature").MajikSignatureJSON
+      | string,
+    options: import("@majikah/majik-signature").VerifyOptionsV2 = {},
+  ): Promise<ContentVerificationResult> {
+    return this.verifyContent(text, signature, options);
+  }
+
   async signFile(
     file: FileLike,
     key: MajikKey,
