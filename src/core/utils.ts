@@ -137,8 +137,8 @@ export function uuidv7(): string {
  */
 export function computeSHA3_512(input: string): SHA3_512Hash {
   const bytes = sha3_512(new TextEncoder().encode(input));
-  return Array.from(bytes)
-    .map((b: number) => b.toString(16).padStart(2, "0"))
+  return Array.from<number>(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
@@ -147,8 +147,8 @@ export function computeSHA3_512(input: string): SHA3_512Hash {
  */
 export function computeSHA3_512Bytes(input: Uint8Array): SHA3_512Hash {
   const bytes = sha3_512(input);
-  return Array.from(bytes)
-    .map((b: number) => b.toString(16).padStart(2, "0"))
+  return Array.from<number>(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
