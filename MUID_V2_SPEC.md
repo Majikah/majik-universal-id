@@ -112,7 +112,7 @@ ordering. Every variable-length byte string is prefixed by an unsigned
 
 The transcript is the concatenation of:
 
-1. UTF-8 domain separator `majik-universal-id-identity-v2\\0`;
+1. UTF-8 domain separator `majik-universal-id-identity-v2\0`;
 2. length-prefixed UTF-8 identity `id`;
 3. length-prefixed UTF-8 MajikUser identifier `userId`;
 4. length-prefixed UTF-8 tenant/account scope `accountId`;
