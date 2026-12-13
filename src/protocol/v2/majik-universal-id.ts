@@ -841,9 +841,20 @@ export class MajikUniversalIDV2 {
         signature as never,
       );
     }
-    const parsed = signature instanceof MajikSignatureRecordV2
-      ? signature
-      : MajikSignatureRecordV2.fromJSON(signature);
+    let signatureInput: unknown = signature;
+    if (typeof signature === "string") {
+      if (signature.length > 4 * 1024 * 1024) {
+        throw new TypeError("V2 signature JSON exceeds the maximum supported size");
+      }
+      try {
+        signatureInput = JSON.parse(signature);
+      } catch (error) {
+        throw new TypeError("V2 signature JSON is malformed", { cause: error });
+      }
+    }
+    const parsed = signatureInput instanceof MajikSignatureRecordV2
+      ? signatureInput
+      : MajikSignatureRecordV2.fromJSON(signatureInput);
     const artifactDocument = this.#artifact.toJSON();
     const registry = new Map(
       artifactDocument.signingKey.keys.map((entry) => [entry.id, entry.publicKey]),
@@ -858,7 +869,7 @@ export class MajikUniversalIDV2 {
     }
     const signer = {
       signerId: artifactDocument.signingKey.fingerprint as ExpectedSignerV2["signerId"],
-      keys: artifactDocument.signingKey.keys,
+      keys: parsed.toJSON().keys,
     };
     const result: VerificationResultV2 = await MajikSignatureRecordV2.verify(
       content,
