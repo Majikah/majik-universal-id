@@ -10,8 +10,10 @@ distribution tag from the package version.
 This repository uses npm trusted publishing through GitHub Actions OIDC.
 Before the first prerelease publish, enable **Allow npm dist-tag** for this
 workflow in the package's npm trusted-publisher configuration. npm documents
-this as a separate permission from direct publishing. The workflow installs
-npm CLI 12.2.3 before publishing so its OIDC dist-tag support is available.
+this as a separate permission from direct publishing in its
+[dist-tag publishing guide](https://docs.npmjs.com/getting-started/using-tags/).
+The workflow installs npm CLI 12.2.3 before publishing so its OIDC dist-tag
+support is available.
 
 
 1. Merge the implementation and documentation PRs into `main`.
