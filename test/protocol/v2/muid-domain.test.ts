@@ -160,6 +160,7 @@ describe("MajikUniversalID V2 domain integration", () => {
     expect(identity.id).toBe(bundle.compact.id);
     expect(identity.protocolVersion).toBe(1);
     expect(identity.identityVersion).toBe(1);
+    expect(identity.timestamp).toBe("2026-06-23T11:52:56.292Z");
     expect(identity.verifyIdentityAttestation()).toBe(false);
     expect(identity.toBundle().version).toBe(1);
 
