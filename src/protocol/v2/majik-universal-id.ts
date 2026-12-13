@@ -182,7 +182,7 @@ function expectedSignerFromArtifact(
   const document = artifact.toJSON();
   return {
     signerId: document.signingKey.fingerprint as ExpectedSignerV2["signerId"],
-    keys: document.signingKey.keys,
+    keys: document.signature.keys,
   };
 }
 
@@ -872,7 +872,24 @@ export class MajikUniversalIDV2 {
     if (key.isLocked || key.fingerprint !== this.#artifact.toJSON().signingKey.fingerprint) {
       throw new Error("Signing key must be unlocked and match the active MUID identity");
     }
-    return MajikSignature.v2.signFile(file, key, options);
+    const identityAlgorithms = this.#artifact.toJSON().signature.signatures
+      .map((entry) => entry.alg)
+      .sort();
+    const requestedAlgorithms = options.algorithms
+      ? [...options.algorithms].sort()
+      : identityAlgorithms;
+    if (
+      requestedAlgorithms.length !== identityAlgorithms.length ||
+      requestedAlgorithms.some((algorithm, index) => algorithm !== identityAlgorithms[index])
+    ) {
+      throw new Error(
+        "File signature algorithms must match the identity's signed V2 signer profile",
+      );
+    }
+    return MajikSignature.v2.signFile(file, key, {
+      ...options,
+      algorithms: identityAlgorithms,
+    });
   }
 
   async verifyFile(
@@ -882,8 +899,9 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) {
       return this.#legacy.verifyFile(file) as Promise<FileVerificationV2>;
     }
+    const { expectedSigners: _untrustedExpectedSigners, ...verificationOptions } = options;
     return MajikSignature.v2.verifyFile(file, {
-      ...options,
+      ...verificationOptions,
       expectedSigners: [expectedSignerFromArtifact(this.#artifact)],
     });
   }
