@@ -100,6 +100,11 @@ describe("version-aware MajikUniversalID orchestrator", () => {
     expect(restored).toBeInstanceOf(MajikUniversalID);
     expect(restored.id).toBe(legacy.id);
     expect(restored.toBundle().version).toBe(1);
+
+    const restoredBundle = await MajikUniversalID.fromBundle(legacy.toBundle());
+    expect(restoredBundle.protocolVersion).toBe(1);
+    expect(restoredBundle).toBeInstanceOf(MajikUniversalID);
+    expect(restoredBundle.id).toBe(legacy.id);
   }, 120000);
 
   it("keeps the V1 and V2 binary parsers explicit", async () => {
