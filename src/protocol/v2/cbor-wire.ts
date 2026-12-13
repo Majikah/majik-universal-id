@@ -310,7 +310,7 @@ function validatePrivateInfo(
 ): ReturnType<typeof envelopeToCBOR> | undefined {
   if (input === undefined) return undefined;
   const record = asRecord(input, "privateInfo");
-  if (Object.prototype.hasOwnProperty.call(record, "plaintext")) {
+  if (record.plaintext !== undefined) {
     throw new TypeError("privateInfo must not contain plaintext");
   }
   const envelope = envelopeToCBOR(input);
@@ -362,10 +362,26 @@ export function buildMUIDV2IdentityTranscript(
   const record = asRecord(input, "MUID V2 identity input");
   assertOnlyKeys(record, "MUID V2 identity input", [
     "id",
+    "userId",
+    "accountId",
+    "username",
+    "createdAt",
     "signingKey",
     "privateInfo",
   ]);
   const id = requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS);
+  const userId = requiredText(record.userId, "userId", MAX_MUID_V2_ID_CHARS);
+  const accountId = requiredText(record.accountId, "accountId", MAX_MUID_V2_ID_CHARS);
+  const username = record.username === null
+    ? null
+    : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
+  const createdAt = requiredText(record.createdAt, "createdAt", 64);
+  if (
+    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    Number.isNaN(Date.parse(createdAt))
+  ) {
+    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
+  }
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
@@ -377,6 +393,15 @@ export function buildMUIDV2IdentityTranscript(
 
   const chunks: Uint8Array[] = [TRANSCRIPT_DOMAIN];
   appendLengthPrefixed(chunks, UTF8.encode(id));
+  appendLengthPrefixed(chunks, UTF8.encode(userId));
+  appendLengthPrefixed(chunks, UTF8.encode(accountId));
+  if (username === null) {
+    chunks.push(new Uint8Array([0]));
+  } else {
+    chunks.push(new Uint8Array([1]));
+    appendLengthPrefixed(chunks, UTF8.encode(username));
+  }
+  appendLengthPrefixed(chunks, UTF8.encode(createdAt));
   appendLengthPrefixed(chunks, signingKey.fingerprint);
   appendUint32(chunks, signingKey.keysVersion);
   appendUint32(chunks, signingKey.keys.length);
@@ -442,6 +467,10 @@ export function muidV2DocumentToCBOR(
   assertOnlyKeys(record, "MUID V2 payload", [
     "version",
     "id",
+    "userId",
+    "accountId",
+    "username",
+    "createdAt",
     "signingKey",
     "signature",
     "privateInfo",
@@ -450,6 +479,18 @@ export function muidV2DocumentToCBOR(
     throw new TypeError("MUID V2 payload version must be 2");
   }
   const id = requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS);
+  const userId = requiredText(record.userId, "userId", MAX_MUID_V2_ID_CHARS);
+  const accountId = requiredText(record.accountId, "accountId", MAX_MUID_V2_ID_CHARS);
+  const username = record.username === null
+    ? null
+    : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
+  const createdAt = requiredText(record.createdAt, "createdAt", 64);
+  if (
+    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    Number.isNaN(Date.parse(createdAt))
+  ) {
+    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
+  }
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
@@ -460,6 +501,10 @@ export function muidV2DocumentToCBOR(
   );
   const transcript = buildMUIDV2IdentityTranscript({
     id,
+    userId,
+    accountId,
+    username,
+    createdAt,
     signingKey: {
       version: 2,
       fingerprint,
@@ -485,6 +530,10 @@ export function muidV2DocumentToCBOR(
   return {
     version: MUID_V2_PAYLOAD_VERSION,
     id,
+    userId,
+    accountId,
+    username,
+    createdAt,
     signingKey,
     signature: signatureBytes,
     ...(privateInfo !== undefined ? { privateInfo } : {}),
@@ -498,6 +547,10 @@ export function muidV2DocumentFromCBOR(
   assertOnlyKeys(record, "MUID V2 payload", [
     "version",
     "id",
+    "userId",
+    "accountId",
+    "username",
+    "createdAt",
     "signingKey",
     "signature",
     "privateInfo",
@@ -511,9 +564,23 @@ export function muidV2DocumentFromCBOR(
     throw new TypeError("MUID V2 payload version or embedded signature is invalid");
   }
   const signature = MajikSignatureRecordV2.fromCBOR(record.signature);
+  const username = record.username === null
+    ? null
+    : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
+  const createdAt = requiredText(record.createdAt, "createdAt", 64);
+  if (
+    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    Number.isNaN(Date.parse(createdAt))
+  ) {
+    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
+  }
   const result: MajikUniversalIDMUIDV2JSON = {
     version: MUID_V2_PAYLOAD_VERSION,
     id: requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS),
+    userId: requiredText(record.userId, "userId", MAX_MUID_V2_ID_CHARS),
+    accountId: requiredText(record.accountId, "accountId", MAX_MUID_V2_ID_CHARS),
+    username,
+    createdAt,
     signingKey: signingKeyV2FromCBOR(record.signingKey),
     signature: signature.toJSON(),
     ...(record.privateInfo !== undefined
