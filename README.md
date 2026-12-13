@@ -2,11 +2,11 @@
 
 [![npm version](https://img.shields.io/npm/v/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-universal-id)](https://www.npmjs.com/package/@majikah/majik-universal-id) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/license/apache-2-0) [![TypeScript](https://img.shields.io/badge/TypeScript-supported-blue)](https://www.typescriptlang.org/)
 
-**Majik Universal ID (MUID) 1.0** is the first major release of Majikah's cryptographically anchored identity SDK. It provides a portable identity model bound to a Majik Key, hybrid identity attestation, encrypted private information, and a versioned binary artifact for compact persistence and transfer.
+**Majik Universal ID (MUID) 2.0** defaults to the independently versioned MUID protocol V2. New identities use an algorithm-agile Majik Signature V2 attestation bound to the identity owner, tenant scope, username, creation time, namespaced public-key registry, and encrypted private information.
 
-This release establishes the MUID v1 binary container and CBOR payload format, the MUID v2 identity hash and key-set model, split database/object-storage persistence, and defensive parsing for untrusted identity input. The container version and identity version are independent: a MUID v1 binary artifact can carry a v2 identity.
+The package retains an explicit V1 compatibility API for historical identities, Signature V1 records, and the original binary container. The root API now creates and verifies V2 identities by default; loading a historical V1 record does not silently migrate or re-sign it.
 
-> **Release:** 1.0.0  
+> **Release:** 2.0.0  
 > **Package:** `@majikah/majik-universal-id`  
 > **License:** Apache-2.0
 
@@ -51,12 +51,12 @@ This release establishes the MUID v1 binary container and CBOR payload format, t
 ## What it provides
 
 - **Cryptographic identity binding.** A MajikUniversalID binds a MajikUser account to a MajikKey public-key identity and account scope.
-- **Hybrid identity attestation.** Identity v2 uses Ed25519 and ML-DSA-87 through Majik Signature. Both signature components must verify.
+- **Algorithm-agile identity attestation.** Protocol V2 uses Majik Signature V2 and MajikHash; the default signing profile is hybrid Ed25519 + ML-DSA-87, with the profile and hash explicitly recorded.
 - **Versioned public-key sets.** A namespaced key set records the classic and post-quantum public keys associated with the identity.
 - **Encrypted private information.** Private personal information is encrypted into a MajikEnvelope using ML-KEM-768 recipient encryption. Decrypted values are memory-only and excluded from persisted representations.
 - **Compact persistence.** Store a small queryable JSON projection in the database and the accompanying `.muid` artifact in private object storage.
 - **Portable binary format.** A fixed header and CBOR payload encode cryptographic values as byte strings instead of Base64 text.
-- **Compatibility.** Legacy v1 identity hashes and full JSON/Base64 serialization remain supported.
+- **Compatibility.** V1 identities and Signature V1 records remain loadable through the version-aware facade and the explicit `/v1` API.
 - **Key-generation history.** Rotation APIs support normal MajikKey signers and native/secure-keystore signer callbacks.
 
 ## Architecture at a glance
@@ -70,33 +70,33 @@ MUID has two related but distinct layers:
 | Compact persistence | Queryable database projection | `toCompact()` |
 | Split persistence | Compact projection plus companion artifact | `toBundle()`, `fromBundle()` |
 
-The `.muid` parser validates the container and its schema. **Parsing a valid artifact is not, by itself, an identity trust decision.** Reconstruct a domain identity with `MajikUniversalID.fromBundle()` to cross-check the compact record, verify the integrity hash, and verify the hybrid identity attestation.
+The `.muid` parser validates the container and its schema. **Parsing a valid artifact is not, by itself, an identity trust decision.** Reconstruct a domain identity with `MajikUniversalID.fromBundle()` to cross-check the compact record, validate the canonical identity transcript, and verify the V2 identity attestation against the artifact's signer keys. Applications must still bind those keys to an independently trusted account.
 
 ## Protocol version layout
 
 The implementation is organized by protocol generation:
 
-- `src/protocol/v1` contains the current 1.x SDK implementation, including its
-  historical identity v1/v2 record handling and the MUID container/payload v1
-  codec.
-- `src/protocol/v2` contains the new V2 binary artifact codec, V2 key-set
-  schema, canonical identity transcript, and Majik Signature V2 attestation
-  adapter. It does not reinterpret legacy records.
-- The explicit `@majikah/majik-universal-id/v2` and
-  `@majikah/majik-universal-id/protocol/v2` entry points expose the V2
-  artifact API. The root entry point remains the V1 compatibility surface.
+- `src/protocol/v1` contains the frozen 1.x compatibility implementation:
+  historical identity v1/v2 hash profiles, Signature V1 attestations, and
+  MUID container/payload V1.
+- `src/protocol/v2` contains the current domain facade, canonical identity
+  transcript, version-2 key registry, Majik Signature V2 attestation adapter,
+  and MUID container/payload V2.
+- The package root exports the V2 domain model as `MajikUniversalID`.
+  The explicit `@majikah/majik-universal-id/v2` and
+  `@majikah/majik-universal-id/protocol/v2` entry points expose the same API.
+- Historical integrations can import `MajikUniversalIDV1` and
+  `MajikUniversalIDMUIDV1` from the root, or use
+  `@majikah/majik-universal-id/v1`.
 - The V2 framing, payload, key registry, attestation and transcript are
   specified in [MUID_V2_SPEC.md](./MUID_V2_SPEC.md).
-- The V2 artifact layer is implemented independently; the existing
-  `MajikUniversalID` lifecycle and default bundle/creation path remain V1
-  until a separate domain-integration change.
 - `src/core` contains shared domain, schema, validation, Didit, and utility
   code that is not owned by a single wire protocol.
 
-The package root remains the 1.x compatibility entry point. Consumers may also
-import the same stable V1 API explicitly from `@majikah/majik-universal-id/v1`.
-The V2 source entry point is versioned independently; it becomes available to
-installed-package consumers when this protocol release is published.
+The root facade is version-aware when loading identities: V2 is used for new
+creation and signing, while V1 records and version-1 persistence bundles remain
+on their original verification path. It does not silently migrate legacy
+records.
 
 ### Signature protocol compatibility
 
@@ -125,17 +125,18 @@ The current dependency set requires **Node.js 24.0.0 or later**. The library is 
 
 ### Identity versions
 
-MUID distinguishes the identity cryptographic profile from the binary container:
+MUID keeps several version coordinates independent:
 
-- **Identity v1** uses the original SHA3-512 hash construction over the identity coordinates and four core public keys. Records without an `identity_version` marker are treated as legacy v1.
-- **Identity v2** uses a versioned, namespaced public-key set and a domain-separated SHA3-512 identity hash. The hash commits to the identity coordinates, normalized key set, and encrypted private-envelope digest. A hybrid Ed25519 + ML-DSA-87 attestation signs the identity commitment.
-- **Container v1 / payload v1** describe the `.muid` framing and CBOR schema. They do not imply that the contained identity uses identity v1.
+- Historical `identity_version: 1` and `identity_version: 2` identify the original V1 domain hash profiles. They remain part of the compatibility projection and are not the new protocol version.
+- `protocol_version: 2` identifies the current domain/wire protocol. Its V2 attestation signs a canonical transcript containing the identity ID, user and account ownership, username, creation timestamp, key registry, and encrypted private envelope.
+- The outer container version and CBOR payload version independently select the binary framing and payload schema. V2 uses container/payload version 2; V1 artifacts remain version 1.
+- The Majik Signature record version and MajikEnvelope version are separately encoded. V2 identity attestations use Signature V2; the current encrypted private-info profile remains MajikEnvelope v3 with ML-KEM-768.
 
-Legacy hashes are verified through the original v1 path. Loading or exporting a legacy record does not silently rewrite its hash into v2.
+Legacy hashes and Signature V1 attestations are verified through the original V1 path. Loading or exporting a legacy record does not silently rewrite its hash or signature.
 
 ### Key binding and fingerprint
 
-The identity's public-key set includes the core keys:
+The default Majik Key account profile includes these core keys:
 
 | Identifier | Algorithm | Purpose |
 |---|---|---|
@@ -144,7 +145,7 @@ The identity's public-key set includes the core keys:
 | `pq:ml-kem-768` | ML-KEM-768 | Post-quantum key encapsulation |
 | `pq:ml-dsa-87` | ML-DSA-87 | Post-quantum signature component |
 
-The Majik Key fingerprint is the Base64-encoded SHA-256 digest of the raw X25519 public key. The fixed legacy `signing_key` projection remains available for compatibility, while identity v2 commits to the full namespaced key set.
+The Majik Key fingerprint is the Base64-encoded SHA-256 digest of the raw X25519 public key. V2 binds the registered public-key set to that fingerprint and the identity owner. The fixed legacy `signing_key` projection remains available for compatibility.
 
 ### Inspecting and managing namespaced public keys
 
@@ -214,12 +215,13 @@ const identity = await MajikUniversalID.create(user, key, {
 });
 
 console.log(identity.id);
-console.log(identity.identityVersion); // 2 for newly created identities
+console.log(identity.protocolVersion); // 2 for newly created identities
+console.log(identity.identityVersion); // legacy identity hash profile, not the protocol version
 console.log(identity.tier);
 console.log(identity.signingKey.fingerprint);
 ```
 
-Newly created identities use the current v2 identity profile. Do not construct a domain object from untrusted JSON without using the SDK reconstruction methods.
+Newly created identities use MUID protocol V2 and a Signature V2 attestation. Use `MajikUniversalID.fromJSON()` or `fromBundle()` for untrusted serialized identities; these entry points validate the V2 artifact and its relationship to the compatibility projection.
 
 ## Recommended persistence: compact row + private artifact
 
@@ -237,25 +239,25 @@ const bundle = identity.toBundle();
 The bundle has this shape:
 
 ```typescript
-interface MajikUniversalIDBundle {
-  version: 1;
-  compact: MajikUniversalIDCompactJSON;
+interface MajikUniversalIDV2Bundle {
+  version: 2;
+  compact: MajikUniversalIDV2CompactJSON;
   muid: Uint8Array;
 }
 ```
 
-The compact projection contains identity coordinates, profile and verification metadata, settings, hash, and minimal key metadata. It deliberately omits the namespaced key set, full signature projection, and encrypted private-info envelope.
+The V2 compact projection contains identity coordinates, profile and verification metadata, settings, hash, and minimal key metadata. It deliberately omits the namespaced key set and encrypted private-info envelope. A small `compatibility_signature_v1` projection is retained only to reconstruct the existing profile/Didit domain state; the V2 artifact's Signature V2 attestation is authoritative.
 
 ### 2. Reconstruct and verify
 
 ```typescript
 const restored = await MajikUniversalID.fromBundle({
-  version: 1,
+  version: 2,
   compact: databaseRecord,
   muid: artifactBytes,
 });
 
-// fromBundle validates the pairing, integrity hash and v2 attestation.
+// fromBundle validates the pairing, canonical V2 transcript and Signature V2 attestation.
 const validation = restored.validate();
 if (!validation.is_valid) {
   throw new Error("Identity validation failed");
@@ -278,7 +280,7 @@ const encoded = identity.toBase64();
 const restoredFromBase64 = await MajikUniversalID.fromBase64(encoded);
 ```
 
-The SDK retains legacy v1 hash verification. Use the full JSON path for full records only; use `fromBundle()` for compact database rows plus `.muid` artifacts.
+For V2 full JSON, `muid_v2` is the authoritative Base64 artifact; `compatibility_signature_v1` and the profile fields are retained for existing integrations. The encrypted envelope and full key set are not duplicated in JSON. The loader verifies the V2 artifact before rebuilding the internal compatibility model. Historical V1 full JSON remains accepted without migration.
 
 ## Working with private information
 
@@ -350,33 +352,39 @@ Use `validate()` to inspect structural and cryptographic consistency locally. Ac
 
 ## The `.muid` binary format
 
-The binary container is independent of the domain model.
+The binary container is independent of the domain model. The root `MajikUniversalIDMUID` parser refers to the current V2 artifact API; use `MajikUniversalIDMUIDV1` for explicit legacy parsing.
 
 | Header field | Size | Description |
 |---|---:|---|
 | Magic | 4 bytes | ASCII `MUID` |
-| Container version | 1 byte | Currently `0x01` |
+| Container version | 1 byte | `0x01` for V1; `0x02` for V2 |
 | Reserved flags | 1 byte | Must be `0x00` |
 | Payload length | 4 bytes | Unsigned big-endian CBOR byte length |
 | Payload | Variable | Exactly one CBOR data item |
 
-The payload contains a namespaced key set, a compact hybrid identity signature, and an optional encrypted MajikEnvelope v3. Cryptographic values are CBOR byte strings. The registered media type is `application/vnd.majikah.muid`; the file extension is `.muid`.
+V1 payloads contain the legacy compact hybrid identity signature. V2 payloads contain a complete Majik Signature V2 record as its own CBOR byte string. Both carry the namespaced key registry and optional encrypted MajikEnvelope v3. Cryptographic values are CBOR byte strings. The registered media type is `application/vnd.majikah.muid`; the file extension is `.muid`.
 
-The parser rejects unsupported framing, malformed CBOR, trailing data, invalid UTF-8, excessive nesting, and oversized input. Current limits are defined in `src/core/muid/constants.ts`.
-
-See [MUID_SPEC.md](./MUID_SPEC.md) for the wire-format specification.
+The parser rejects unsupported framing, malformed CBOR, trailing data, invalid UTF-8, excessive nesting, and oversized input. See [MUID_SPEC.md](./MUID_SPEC.md) for V1 and [MUID_V2_SPEC.md](./MUID_V2_SPEC.md) for V2.
 
 ### Low-level artifact API
 
 ```typescript
-import { MajikUniversalIDMUID } from "@majikah/majik-universal-id";
+import {
+  MajikUniversalIDMUID,
+  MajikUniversalIDMUIDV1,
+  MajikUniversalID,
+} from "@majikah/majik-universal-id";
 
+// V2 parser; for V1 use MajikUniversalIDMUIDV1.
 const artifact = await MajikUniversalIDMUID.from(artifactBytes);
 const document = artifact.toJSON();
 const bytes = artifact.toBytes();
+
+// Version-aware public-key extraction supports V1 and V2.
+const publicKeys = await MajikUniversalID.getPublicKeys(artifactBytes);
 ```
 
-`MajikUniversalIDMUID.from()` performs structural parsing only. Use `MajikUniversalID.fromBundle()` to verify and reconstruct an identity before relying on it.
+`MajikUniversalIDMUID.from()` performs V2 structural and transcript validation only. Use `MajikUniversalID.fromBundle()` to verify the identity attestation and reconstruct the domain identity before relying on it.
 
 ## Validation and security boundaries
 
@@ -415,13 +423,14 @@ The exported TypeScript declarations and JSDoc are the reference for method sign
 
 ## Compatibility and versioning
 
-- Package release: **1.0.0**.
-- Binary container version: **1**.
-- CBOR payload version: **1**.
-- Identity cryptographic profiles: legacy **v1** and current **v2**.
-- Legacy full JSON and Base64 APIs remain supported.
+- Package release: **2.0.0**; root creation/signing API defaults to MUID protocol V2.
+- Current binary container/payload version: **2**; V1 version-1 artifacts remain readable through explicit legacy APIs.
+- Current identity attestation: **Majik Signature V2** with the hash algorithm recorded in the signature.
+- Current private-info envelope: **MajikEnvelope v3** using the existing ML-KEM-768 profile.
+- Historical `identity_version: 1|2`, Signature V1 records, and V1 bundles remain supported.
+- Use `MajikUniversalIDV1`, `MajikUniversalIDMUIDV1`, or the `/v1` package entry point for explicit legacy workflows.
 
-The container/payload versions and identity version are separate compatibility coordinates. Future protocol changes should preserve this separation and be specified before the corresponding writer or parser behavior changes.
+Container, payload, identity, signature, key-set, and envelope versions are separate compatibility coordinates.
 
 ## Related packages
 
