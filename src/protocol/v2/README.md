@@ -81,3 +81,34 @@ for that identity. It does not silently convert or re-sign it.
 
 Use `MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` for explicit legacy
 workflows. New V2 operations never downgrade an invalid V2 signature to V1.
+
+
+## Migrating legacy V1 records to protocol V2
+
+The V2-default root API parses and validates historical V1 JSON records and
+split bundles. Loading a legacy record preserves its original V1 protocol by
+default; parsing alone never re-signs or silently upgrades an identity.
+
+To migrate while loading a V1 bundle, pass the unlocked `MajikKey` that matches
+the existing identity signer and explicitly enable migration:
+
+```ts
+const identity = await MajikUniversalID.fromBundle(legacyBundle, {
+  key: boundUnlockedKey,
+  migrateToV2: true,
+});
+
+if (identity.protocolVersion !== 2) {
+  throw new Error("Expected the legacy identity to be migrated to MUID V2");
+}
+```
+
+The same option is available on `fromJSON()`, and an already-loaded V1 facade
+can be migrated with `await identity.migrateToV2(boundUnlockedKey)`.
+
+For a historical V1 identity-hash profile, migration upgrades and re-signs
+the compatibility identity hash, then issues and verifies a separate Majik
+Signature V2 attestation over the canonical V2 identity transcript. The
+facade switches to V2 only after both verification steps succeed. A public-only
+legacy artifact cannot be re-signed; the matching unlocked private key is
+required. The original bundle object and bytes are not modified.

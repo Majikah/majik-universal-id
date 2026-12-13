@@ -1,10 +1,138 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { KeyId } from "@majikah/majik-key";
+import { HASH_ALGORITHM_ID, MajikSignature } from "@majikah/majik-signature";
 import { MajikUser } from "@thezelijah/majik-user";
 import { MajikUniversalID, MajikUniversalIDV1 } from "../../../src/index";
-import { HASH_ALGORITHM_ID } from "@majikah/majik-signature";
+import { SignatureAlgorithm } from "../../../src/core/enums.js";
+import type { MajikUniversalIDBundle } from "../../../src/core/types.js";
+import { computeIDHash, objectToBase64 } from "../../../src/core/utils.js";
 import { MajikUniversalIDMUIDV2 } from "../../../src/protocol/v2/majik-universal-id-muid";
 import { getTestKey } from "../../helpers/crypto";
+
+type SampleBundleRow = {
+  id: string;
+  user_id: string;
+  account_id: string;
+  public_key: string;
+  user_ref: string;
+  metadata: string;
+  settings: string;
+  timestamp: string;
+  last_update: string;
+  hash: string;
+  username: string | null;
+  compact_version: 1;
+  identity_version: 1;
+  signing_key_metadata: string;
+};
+
+const sampleBundleRows = JSON.parse(
+  readFileSync(
+    new URL("../v1/fixtures/bundle/sample-muid-metadata.json", import.meta.url),
+    "utf8",
+  ),
+) as SampleBundleRow[];
+
+function parseFixtureColumn<T>(value: string, column: string): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch (error) {
+    throw new TypeError("Invalid JSON in sample MUID fixture column: " + column, {
+      cause: error,
+    });
+  }
+}
+
+function makeSampleLegacyBundle(): MajikUniversalIDBundle {
+  if (sampleBundleRows.length !== 1) {
+    throw new Error("Expected exactly one sample legacy MUID metadata row");
+  }
+  const row = sampleBundleRows[0];
+  const compact: MajikUniversalIDBundle["compact"] = {
+    compact_version: row.compact_version,
+    identity_version: row.identity_version,
+    id: row.id,
+    user_id: row.user_id,
+    username: row.username,
+    account_id: row.account_id,
+    public_key: row.public_key as MajikUniversalIDBundle["compact"]["public_key"],
+    user_ref: parseFixtureColumn<MajikUniversalIDBundle["compact"]["user_ref"]>(
+      row.user_ref,
+      "user_ref",
+    ),
+    metadata: parseFixtureColumn<MajikUniversalIDBundle["compact"]["metadata"]>(
+      row.metadata,
+      "metadata",
+    ),
+    settings: parseFixtureColumn<MajikUniversalIDBundle["compact"]["settings"]>(
+      row.settings,
+      "settings",
+    ),
+    timestamp: row.timestamp,
+    last_update: row.last_update,
+    hash: row.hash as MajikUniversalIDBundle["compact"]["hash"],
+    signing_key_metadata: parseFixtureColumn<
+      MajikUniversalIDBundle["compact"]["signing_key_metadata"]
+    >(row.signing_key_metadata, "signing_key_metadata"),
+  };
+  return {
+    version: 1,
+    compact,
+    muid: new Uint8Array(
+      readFileSync(
+        new URL("../v1/fixtures/bundle/sample-muid.muid", import.meta.url),
+      ),
+    ),
+  };
+}
+
+async function createHistoricalV1Identity(
+  key: Awaited<ReturnType<typeof getTestKey>>,
+) {
+  const current = await MajikUniversalIDV1.create(makeUser(), key, {
+    account_id: "muid-v1-migration-test-account",
+  });
+  const legacy = current.toJSON();
+  delete legacy.identity_version;
+  delete legacy.signing_key_set;
+
+  legacy.hash = computeIDHash(
+    legacy.id,
+    legacy.user_id,
+    legacy.timestamp,
+    {
+      x25519_public_key: legacy.signing_key.x25519_public_key,
+      ed_public_key: legacy.signing_key.ed_public_key,
+      ml_kem_public_key: legacy.signing_key.ml_kem_public_key,
+      ml_dsa_public_key: legacy.signing_key.ml_dsa_public_key,
+    },
+  );
+  const canonicalPayload = JSON.stringify({
+    id: legacy.id,
+    user_id: legacy.user_id,
+    timestamp: legacy.timestamp,
+    hash: legacy.hash,
+  });
+  const signed = await MajikSignature.v1.sign(canonicalPayload, key, {
+    contentType: "application/majikid",
+    timestamp: legacy.timestamp,
+  });
+  const signatureJSON = signed.toJSON();
+  legacy.signature = {
+    algorithm: SignatureAlgorithm.HYBRID_ED25519_ML_DSA_87,
+    signer_fingerprint: signatureJSON.signerId,
+    signer_ed_public_key: signatureJSON.signerEdPublicKey,
+    signer_ml_dsa_public_key: signatureJSON.signerMlDsaPublicKey,
+    content_hash: signatureJSON.contentHash,
+    ed_signature: signatureJSON.edSignature,
+    ml_dsa_signature: signatureJSON.mlDsaSignature,
+    signed_fields: ["id", "user_id", "timestamp", "hash"],
+    signed_at: signatureJSON.timestamp,
+    serialized_envelope: objectToBase64(signatureJSON),
+  };
+  return MajikUniversalIDV1.fromJSON(legacy);
+}
 
 function makeUser(): MajikUser {
   const user = MajikUser.initialize(
@@ -25,6 +153,60 @@ function makeUser(): MajikUser {
 }
 
 describe("MajikUniversalID V2 domain integration", () => {
+  it("parses the checked-in legacy V1 database metadata and binary bundle", async () => {
+    const bundle = makeSampleLegacyBundle();
+    const identity = await MajikUniversalID.fromBundle(bundle);
+
+    expect(identity.id).toBe(bundle.compact.id);
+    expect(identity.protocolVersion).toBe(1);
+    expect(identity.identityVersion).toBe(1);
+    expect(identity.timestamp).toBe("2026-06-23T11:52:56.292Z");
+    expect(identity.verifyIdentityAttestation()).toBe(false);
+    expect(identity.toBundle().version).toBe(1);
+
+    await expect(
+      MajikUniversalID.fromBundle(bundle, { migrateToV2: true }),
+    ).rejects.toThrow(/requires options\.key with the matching unlocked MajikKey/);
+  });
+
+  it("migrates a historical V1 bundle into a verified V2 artifact when its bound key is supplied", async () => {
+    const key = await getTestKey();
+    const legacy = await createHistoricalV1Identity(key);
+    const originalHash = legacy.hash;
+
+    expect(legacy.identityVersion).toBe(1);
+    const migrated = await MajikUniversalID.fromBundle(legacy.toBundle(), {
+      key,
+      migrateToV2: true,
+    });
+
+    expect(migrated.protocolVersion).toBe(2);
+    expect(migrated.identityVersion).toBe(2);
+    expect(migrated.hash).not.toBe(originalHash);
+    expect(migrated.protocolArtifact?.toJSON().version).toBe(2);
+    expect(migrated.verifyIdentityAttestation()).toBe(true);
+    expect(migrated.validate().is_valid).toBe(true);
+    expect(migrated.toBundle().version).toBe(2);
+
+    const restored = await MajikUniversalID.fromBundle(migrated.toBundle());
+    expect(restored.protocolVersion).toBe(2);
+    expect(restored.verifyIdentityAttestation()).toBe(true);
+  }, 120000);
+
+  it("rejects migration with a different signer's key", async () => {
+    const key = await getTestKey();
+    const wrongKey = await getTestKey();
+    const legacy = await createHistoricalV1Identity(key);
+
+    await expect(
+      MajikUniversalID.fromBundle(legacy.toBundle(), {
+        key: wrongKey,
+        migrateToV2: true,
+      }),
+    ).rejects.toThrow(/does not match the identity's signer fingerprint/);
+  }, 120000);
+
+
   it("creates V2 identities by default and persists the V2 artifact as authoritative", async () => {
     const key = await getTestKey();
     const user = makeUser();

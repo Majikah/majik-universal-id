@@ -10,6 +10,7 @@ import { KeyId, type MajikKey } from "@majikah/majik-key";
 import {
   MajikSignature,
   MajikSignatureRecordV2,
+  type MajikSignatureJSON,
   type MajikSignatureV2JSON,
   type SignOptionsV2,
   type ExpectedSignerV2,
@@ -70,11 +71,13 @@ import type {
   DiditWebhookHeaders,
   DiditMapperResult,
 } from "../../core/didit/schema.js";
+import { SignatureAlgorithm } from "../../core/enums.js";
 import {
   base64ToBytes,
   bytesToBase64,
   objectToBase64,
   computeMUIDPrivateInfoHash,
+  computeMUIDIdentityHashV2,
 } from "../../core/utils.js";
 
 export interface CreateUniversalIDV2Options extends CreateUniversalIDOptions {
@@ -355,6 +358,22 @@ export class MajikUniversalIDV2 {
     return proxy;
   }
 
+  static async #wrapLegacy(
+    legacy: MajikUniversalIDV1,
+    options?: FromJSONOptions,
+  ): Promise<MajikUniversalIDV2> {
+    const facade = MajikUniversalIDV2.#proxy(legacy);
+    if (options?.migrateToV2) {
+      if (!options.key) {
+        throw new TypeError(
+          "MUID V1 to V2 migration requires options.key with the matching unlocked MajikKey",
+        );
+      }
+      await facade.migrateToV2(options.key);
+    }
+    return facade;
+  }
+
   static async create(
     user: MajikUser,
     key: MajikKey,
@@ -476,6 +495,88 @@ export class MajikUniversalIDV2 {
     return artifact;
   }
 
+  static async #upgradeLegacyIdentityHash(
+    legacy: MajikUniversalIDV1,
+    key: MajikKey,
+  ): Promise<MajikUniversalIDV1> {
+    if (key.isLocked) {
+      throw new Error("The bound MajikKey must be unlocked to migrate a MUID V1 identity");
+    }
+    if (key.fingerprint !== legacy.signingKey.fingerprint) {
+      throw new Error("MUID V1 migration key does not match the identity's signer fingerprint");
+    }
+
+    if (legacy.identityVersion === 2) {
+      return legacy;
+    }
+    if (legacy.identityVersion !== 1) {
+      throw new TypeError("Unsupported legacy identity hash version");
+    }
+
+    const data = legacy.toJSON();
+    // Recover the complete namespaced registry from the validated V1 artifact.
+    // The historical V1 identity hash itself did not commit to this key set.
+    const signingKeySet = legacy.toMUID().toJSON().signing_key;
+    if (signingKeySet.fingerprint !== key.fingerprint) {
+      throw new Error("MUID V1 artifact signer does not match the supplied migration key");
+    }
+
+    const privateInfo = data.metadata.private.envelope as
+      | import("../v1/muid/types.js").MUIDPrivateInfoJSON
+      | undefined;
+    const hash = computeMUIDIdentityHashV2(
+      data.id,
+      data.user_id,
+      data.timestamp,
+      signingKeySet,
+      privateInfo,
+    );
+    const canonicalPayload = JSON.stringify({
+      id: data.id,
+      user_id: data.user_id,
+      timestamp: data.timestamp,
+      hash,
+    });
+    const signed = await MajikSignature.v1.sign(canonicalPayload, key, {
+      contentType: "application/majikid",
+      timestamp: data.timestamp,
+    });
+    const signatureJSON: MajikSignatureJSON = signed.toJSON();
+
+    const compatibilitySignature: MajikIDSignature = {
+      algorithm: SignatureAlgorithm.HYBRID_ED25519_ML_DSA_87,
+      signer_fingerprint: signatureJSON.signerId,
+      signer_ed_public_key: signatureJSON.signerEdPublicKey,
+      signer_ml_dsa_public_key: signatureJSON.signerMlDsaPublicKey,
+      content_hash: signatureJSON.contentHash,
+      ed_signature: signatureJSON.edSignature,
+      ml_dsa_signature: signatureJSON.mlDsaSignature,
+      signed_fields: ["id", "user_id", "timestamp", "hash"],
+      signed_at: signatureJSON.timestamp,
+      serialized_envelope: objectToBase64(signatureJSON),
+    };
+
+    const upgraded = await MajikUniversalIDV1.fromJSON(
+      {
+        ...data,
+        identity_version: 2,
+        signing_key_set: {
+          version: 1,
+          fingerprint: signingKeySet.fingerprint,
+          keysVersion: signingKeySet.keysVersion,
+          keys: signingKeySet.keys.map((entry) => ({ ...entry })),
+        },
+        hash,
+        signature: compatibilitySignature,
+      },
+      { key },
+    );
+    if (!upgraded.verifyIdentityAttestation()) {
+      throw new Error("Reissued MUID V1 compatibility attestation failed verification");
+    }
+    return upgraded;
+  }
+
   async #cloneLegacy(key?: MajikKey): Promise<MajikUniversalIDV1> {
     return MajikUniversalIDV1.fromJSON(
       this.#legacy.toJSON(),
@@ -490,6 +591,33 @@ export class MajikUniversalIDV2 {
     this.#legacy = legacy;
     this.#artifact = artifact;
     this.#attestationVerified = true;
+  }
+
+  /**
+   * Reissue a loaded historical V1 identity as a fully verified V2 identity.
+   *
+   * Historical V1 hash profiles are upgraded and re-signed for the compatibility
+   * projection before a separate Signature V2 attestation is created. State is
+   * replaced only after both verification steps succeed. The supplied key must
+   * be unlocked and match the existing signer fingerprint.
+   *
+   * @param key - The unlocked MajikKey bound to this historical identity.
+   * @returns This facade, now backed by an authoritative V2 artifact.
+   * @throws If the key is locked, does not match the original signer, or either
+   *         compatibility or V2 attestation verification fails.
+   */
+  async migrateToV2(key: MajikKey): Promise<this> {
+    if (this.#artifact) return this;
+    const migratedLegacy = await MajikUniversalIDV2.#upgradeLegacyIdentityHash(
+      this.#legacy,
+      key,
+    );
+    const artifact = await MajikUniversalIDV2.#createArtifact(
+      migratedLegacy,
+      key,
+    );
+    this.#replaceState(migratedLegacy, artifact);
+    return this;
   }
 
   /** Protocol generation: V1 for historical records, V2 for new identities. */
@@ -668,7 +796,7 @@ export class MajikUniversalIDV2 {
         raw as unknown as MajikUniversalIDJSON,
         options,
       );
-      return MajikUniversalIDV2.#proxy(legacy);
+      return MajikUniversalIDV2.#wrapLegacy(legacy, options);
     }
 
     assertOnlyFields(
@@ -788,7 +916,7 @@ export class MajikUniversalIDV2 {
     const muidValue = descriptors.muid?.value;
     if (bundleVersion === 1) {
       const legacy = await MajikUniversalIDV1.fromBundle(bundle as MajikUniversalIDBundle, options);
-      return MajikUniversalIDV2.#proxy(legacy);
+      return MajikUniversalIDV2.#wrapLegacy(legacy, options);
     }
     if (bundleVersion !== 2) {
       throw new TypeError("Unsupported MajikUniversalID bundle version");

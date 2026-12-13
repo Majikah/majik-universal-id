@@ -1407,8 +1407,11 @@ export class MajikUniversalID {
           ["id", "user_id", "timestamp", "hash"],
         ),
         settings: compact.settings,
-        timestamp: compact.timestamp,
-        last_update: compact.last_update,
+        // Database exports may use PostgreSQL timestamp formatting rather
+        // than canonical ISO 8601. Normalize before checking the signature,
+        // because the signer committed to the canonical timestamp string.
+        timestamp: normalizeISODateTime(compact.timestamp),
+        last_update: normalizeISODateTime(compact.last_update),
         hash: compact.hash,
         ...(compact.identity_version === 2
           ? { signing_key_set: document.signing_key }
