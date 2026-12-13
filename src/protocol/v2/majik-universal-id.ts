@@ -903,7 +903,6 @@ export class MajikUniversalIDV2 {
   ): Promise<{
     newGeneration: Omit<KeyGenerationRecord, "id" | "muid_id">;
     rotationCertificate?: import("@majikah/majik-signature").MajikSignatureJSON;
-    identity: MajikUniversalIDV2;
   }> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this._cloneLegacy();
