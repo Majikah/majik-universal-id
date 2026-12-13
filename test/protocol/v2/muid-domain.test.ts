@@ -207,6 +207,83 @@ describe("MajikUniversalID V2 domain integration", () => {
   }, 120000);
 
 
+  it("rejects a V2 compact projection that substitutes any transcript-bound identity claim", async () => {
+    const key = await getTestKey();
+    const identity = await MajikUniversalID.create(makeUser(), key, {
+      account_id: "muid-v2-compact-tamper-account",
+      username: "muid-v2-compact-tamper",
+    });
+    const bundle = identity.toBundle();
+    if (bundle.version !== 2) {
+      throw new Error("Expected the V2 identity factory to produce a V2 bundle");
+    }
+
+    const substitutions: Array<[string, string]> = [
+      ["id", "substituted-identity"],
+      ["user_id", "substituted-user"],
+      ["account_id", "substituted-account"],
+      ["username", "substituted-username"],
+      ["timestamp", "2026-12-14T08:00:00.000Z"],
+    ];
+
+    for (const [field, value] of substitutions) {
+      const compact = {
+        ...bundle.compact,
+        [field]: value,
+      };
+      await expect(
+        MajikUniversalID.fromBundle({
+          ...bundle,
+          compact: compact as typeof bundle.compact,
+        }),
+      ).rejects.toThrow(/identity claims do not match the compact projection/i);
+    }
+  }, 120000);
+
+  it("rejects accessor-backed bundle fields without executing their getters", async () => {
+    const bundle = {} as Record<string, unknown>;
+    Object.defineProperty(bundle, "version", {
+      enumerable: true,
+      get() {
+        throw new Error("bundle getter must never execute");
+      },
+    });
+
+    await expect(MajikUniversalID.fromBundle(bundle as never)).rejects.toThrow(
+      /enumerable data properties/i,
+    );
+  });
+
+  it("supports explicit V1 JSON migration and keeps failed instance migration atomic", async () => {
+    const key = await getTestKey();
+    const wrongKey = await getTestKey();
+    const legacy = await createHistoricalV1Identity(key);
+    const loaded = await MajikUniversalID.fromJSON(legacy.toJSON());
+    const originalHash = loaded.hash;
+    const originalBundle = loaded.toBundle();
+
+    await expect(loaded.migrateToV2(wrongKey)).rejects.toThrow(
+      /does not match the identity's signer fingerprint/i,
+    );
+    expect(loaded.protocolVersion).toBe(1);
+    expect(loaded.hash).toBe(originalHash);
+    expect(loaded.toBundle().version).toBe(originalBundle.version);
+    expect(loaded.toBundle().muid).toEqual(originalBundle.muid);
+
+    await loaded.migrateToV2(key);
+    expect(loaded.protocolVersion).toBe(2);
+    expect(loaded.verifyIdentityAttestation()).toBe(true);
+    await loaded.migrateToV2(key);
+    expect(loaded.protocolVersion).toBe(2);
+
+    const migratedDuringLoad = await MajikUniversalID.fromJSON(
+      legacy.toJSON(),
+      { key, migrateToV2: true },
+    );
+    expect(migratedDuringLoad.protocolVersion).toBe(2);
+    expect(migratedDuringLoad.verifyIdentityAttestation()).toBe(true);
+  }, 120000);
+
   it("creates V2 identities by default and persists the V2 artifact as authoritative", async () => {
     const key = await getTestKey();
     const user = makeUser();
