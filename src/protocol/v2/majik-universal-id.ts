@@ -209,9 +209,9 @@ function assertArtifactMatchesLegacy(
  * lifecycle and a compact compatibility signature used for safe rehydration.
  */
 export class MajikUniversalIDV2 {
-  readonly #legacy: MajikUniversalIDV1;
-  readonly #artifact?: MajikUniversalIDMUIDV2;
-  readonly #attestationVerified: boolean;
+  #legacy: MajikUniversalIDV1;
+  #artifact?: MajikUniversalIDMUIDV2;
+  #attestationVerified: boolean;
 
   private constructor(
     legacy: MajikUniversalIDV1,
@@ -394,21 +394,13 @@ export class MajikUniversalIDV2 {
     return MajikUniversalIDV1.fromJSON(this.#legacy.toJSON());
   }
 
-  private async _commitMutation(
-    next: MajikUniversalIDV1,
-    key: MajikKey,
-  ): Promise<this> {
-    const artifact = await MajikUniversalIDV2._createArtifact(next, key);
-    // The state swap happens only after the V2 signature has been verified.
-    Object.defineProperty(this, "#unused", { value: undefined, configurable: true });
-    const writable = this as unknown as {
-      _replaceState?: (legacy: MajikUniversalIDV1, artifact: MajikUniversalIDMUIDV2) => void;
-    };
-    if (writable._replaceState) {
-      writable._replaceState(next, artifact);
-      return this;
-    }
-    return MajikUniversalIDV2._proxy(next, artifact, true) as this;
+  private _replaceState(
+    legacy: MajikUniversalIDV1,
+    artifact: MajikUniversalIDMUIDV2,
+  ): void {
+    this.#legacy = legacy;
+    this.#artifact = artifact;
+    this.#attestationVerified = true;
   }
 
   /** Protocol generation: V1 for historical records, V2 for new identities. */
@@ -722,11 +714,9 @@ export class MajikUniversalIDV2 {
     content: Uint8Array | string,
     key: MajikKey,
     options: SignOptionsV2 = {},
-  ): Promise<MajikSignatureRecordV2> {
+  ): Promise<MajikSignatureRecordV2 | import("@majikah/majik-signature").MajikSignatureRecordV1> {
     if (!this.#artifact) {
-      throw new Error(
-        "This is a historical V1 identity; use the explicit V1 API to create legacy signatures.",
-      );
+      return this.#legacy.signContent(content, key, options as never);
     }
     if (key.isLocked || key.fingerprint !== this.#artifact.toJSON().signingKey.fingerprint) {
       throw new Error("Signing key must be unlocked and match the active MUID identity");
@@ -737,11 +727,19 @@ export class MajikUniversalIDV2 {
   /** Verify V2 content signatures against the artifact's bound signer keys. */
   async verifyContent(
     content: Uint8Array | string,
-    signature: MajikSignatureRecordV2 | import("@majikah/majik-signature").MajikSignatureV2JSON,
+    signature:
+      | MajikSignatureRecordV2
+      | import("@majikah/majik-signature").MajikSignatureV2JSON
+      | import("@majikah/majik-signature").MajikSignatureRecordV1
+      | import("@majikah/majik-signature").MajikSignatureJSON
+      | string,
     options: import("@majikah/majik-signature").VerifyOptionsV2 = {},
   ): Promise<ContentVerificationResult> {
     if (!this.#artifact) {
-      throw new Error("This is a historical V1 identity; use the explicit V1 API to verify V1 signatures.");
+      return this.#legacy.verifyContent(
+        content,
+        signature as never,
+      );
     }
     const parsed = signature instanceof MajikSignatureRecordV2
       ? signature
@@ -774,7 +772,7 @@ export class MajikUniversalIDV2 {
     options: SignFileV2Options = {},
   ): Promise<SignFileV2Result> {
     if (!this.#artifact) {
-      throw new Error("This is a historical V1 identity; use the explicit V1 API to sign files.");
+      return this.#legacy.signFile(file, key, options as never) as Promise<SignFileV2Result>;
     }
     if (key.isLocked || key.fingerprint !== this.#artifact.toJSON().signingKey.fingerprint) {
       throw new Error("Signing key must be unlocked and match the active MUID identity");
@@ -787,7 +785,7 @@ export class MajikUniversalIDV2 {
     options: VerifyFileV2Options = {},
   ): Promise<FileVerificationV2> {
     if (!this.#artifact) {
-      throw new Error("This is a historical V1 identity; use the explicit V1 API to verify files.");
+      return this.#legacy.verifyFile(file) as Promise<FileVerificationV2>;
     }
     return MajikSignature.v2.verifyFile(file, {
       ...options,
@@ -807,8 +805,8 @@ export class MajikUniversalIDV2 {
     next.username = username;
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    // Return a new facade rather than partially mutating the current instance.
-    return MajikUniversalIDV2._proxy(next, artifact, true) as this;
+    this._replaceState(next, artifact);
+    return this;
   }
 
   async addPublicKey(
@@ -821,7 +819,8 @@ export class MajikUniversalIDV2 {
     await next.addPublicKey(namespace, key, publicKey);
     const artifact = await MajikUniversalIDV2._createArtifact(next, key);
     assertArtifactMatchesLegacy(artifact, next);
-    return MajikUniversalIDV2._proxy(next, artifact, true) as this;
+    this._replaceState(next, artifact);
+    return this;
   }
 
   async updatePublicKey(
@@ -860,10 +859,8 @@ export class MajikUniversalIDV2 {
     const result = await next.rotateKey(user, newKey, options);
     const artifact = await MajikUniversalIDV2._createArtifact(next, newKey);
     assertArtifactMatchesLegacy(artifact, next);
-    return {
-      ...result,
-      identity: MajikUniversalIDV2._proxy(next, artifact, true),
-    };
+    this._replaceState(next, artifact);
+    return result;
   }
 
   async rotateKeyWithSigner(
@@ -885,9 +882,7 @@ export class MajikUniversalIDV2 {
       signV2,
       new Date().toISOString(),
     );
-    return {
-      ...result,
-      identity: MajikUniversalIDV2._proxy(next, artifact, true),
-    };
+    this._replaceState(next, artifact);
+    return result;
   }
 }
