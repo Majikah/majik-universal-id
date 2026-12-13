@@ -1,257 +1,481 @@
-# Majik Universal ID Binary Format (MUID)
+# Majik Universal ID Protocol Specification (MUID)
 
-**Status:** Initial protocol specification  
-**Container version:** 1  
-**CBOR payload version:** 1  
+**Package:** `@majikah/majik-universal-id`  
+**Package line:** 2.0.x  
+**Current protocol:** MUID V2  
+**Legacy protocol:** MUID V1 (read compatibility)  
 **Media type:** `application/vnd.majikah.muid`  
-**Extension:** `.muid`
+**File extension:** `.muid`
 
-## 1. Purpose
+This is the single normative specification for MUID protocol V1 and V2. It
+defines the binary container, CBOR payloads, key registries, attestations,
+identity transcript, encrypted private information, compatibility behavior,
+security limits, and V1-to-V2 migration.
 
-MUID is a portable binary container for the cryptographic material associated
-with one Majik Universal ID. The v1 document carries a namespaced public key
-set, a compact Majik Signature identity attestation, and (when present) the
-encrypted MajikEnvelope containing private personal information.
+The word *protocol* refers to the domain and artifact generation. It must not
+be confused with the historical `identity_version`, container version,
+payload version, key-set schema version, Majik Signature version, or
+MajikEnvelope version.
 
-The container is independent of the `MajikUniversalID` domain class. Parsing
-establishes structural validity only; applications must separately validate
-identity hashes and cryptographic signatures before trusting the identity.
+## 1. Version model
 
-## 2. Container framing
+MUID versions several layers independently:
 
-All multi-byte integers are unsigned big-endian.
+| Version coordinate | V1 compatibility | V2 current | Meaning |
+|---|---:|---:|---|
+| MUID domain protocol | 1 | 2 | Domain identity and protocol behavior |
+| Binary container | 1 | 2 | Header framing version byte |
+| CBOR payload | 1 | 2 | Root payload schema |
+| Historical `identity_version` | 1 or 2 | 2 in new V2 identities | Legacy domain hash profile; not the protocol number |
+| Key-set schema | 1 | 2 | Namespaced public-key registry schema |
+| Majik Signature | V1 | V2 | Identity attestation and content-signature record format |
+| MajikEnvelope | v3 | v3 | Encrypted private-info envelope profile |
+| Private-info KEM | ML-KEM-768 | ML-KEM-768 | Envelope encryption profile in this release |
 
-| Offset | Length | Field | v1 value |
-|---:|---:|---|---|
-| 0 | 4 | Magic | ASCII `MUID` |
-| 4 | 1 | Container version | `0x01` |
-| 5 | 1 | Reserved flags | `0x00` |
-| 6 | 4 | CBOR payload length | Payload byte length |
-| 10 | Variable | CBOR payload | Exactly one CBOR data item |
+### 1.1 V1 and V2 at a glance
 
-The fixed header length is 10 bytes. The declared payload length must be
-non-zero, no greater than 16 MiB, and exactly equal to the number of bytes
-following the header. Trailing bytes are forbidden.
+| Concern | MUID V1 | MUID V2 |
+|---|---|---|
+| Lifecycle | Frozen compatibility implementation | Current/default protocol |
+| Root SDK creation API | Explicit `/v1` API | Root `MajikUniversalID.create()` |
+| Container/payload | Version 1 / version 1 | Version 2 / version 2 |
+| Identity claims in artifact | Identity ID; remaining profile claims are carried by the domain compatibility record | ID, user ID, account ID, username, creation timestamp |
+| Key registry | Version-1 namespaced registry | Version-2 namespaced registry with signed revision |
+| Core key profile | Requires the four established core namespaces | Requires X25519 fingerprint binding; registered key set can include supported additional namespaces |
+| Identity attestation | Compact Majik Signature V1 projection; signer keys resolved from registry | Complete Majik Signature V2 record stored as CBOR byte string |
+| Attestation commitment | Historical identity hash and V1 signed-field profile | Canonical domain-separated identity transcript |
+| Hash selection | Historical V1 identity hash profiles | Registered MajikHash algorithm is recorded in Signature V2 |
+| Content/file signatures | Signature V1 semantics | Signature V2 semantics for V2 identities |
+| Encrypted private info | MajikEnvelope v3 | MajikEnvelope v3 |
+| Private-info KEM | ML-KEM-768 | ML-KEM-768 |
+| Persistence | Legacy JSON and version-1 split bundle | Full compatibility JSON plus authoritative V2 artifact, or version-2 split bundle |
+| Migration | Source format | Explicitly migrated using matching unlocked private key |
 
-Readers must reject incorrect magic, unsupported container versions,
-non-zero reserved flags, truncated containers, mismatched lengths and
-oversized inputs.
+V2 adds identity ownership and tenant scope to the signed artifact and adopts
+Signature V2 for identity attestations. It does **not** make the encrypted
+private-info envelope algorithm-agile in this release: that subdocument
+remains MajikEnvelope v3 with ML-KEM-768.
 
-## 3. CBOR payload
+## 2. Binary container framing
 
-The v1 root document contains:
+Both generations use the same 10-byte header layout. All multi-byte integers
+are unsigned big-endian.
+
+| Offset | Length | Field | V1 value | V2 value |
+|---:|---:|---|---|---|
+| 0 | 4 | Magic | ASCII `MUID` | ASCII `MUID` |
+| 4 | 1 | Container version | `0x01` | `0x02` |
+| 5 | 1 | Reserved flags | `0x00` | `0x00` |
+| 6 | 4 | Payload length | Unsigned big-endian CBOR byte length | Unsigned big-endian CBOR byte length |
+| 10 | Variable | Payload | Exactly one CBOR data item | Exactly one CBOR data item |
+
+The declared payload length MUST be non-zero, no greater than 16 MiB, and
+exactly equal to the number of bytes after the header. Trailing bytes are
+forbidden. Readers MUST reject incorrect magic, unsupported versions,
+non-zero reserved flags, zero or oversized payload declarations, truncation,
+mismatched lengths, malformed CBOR, and trailing CBOR data.
+
+The version byte is authoritative. A V1 artifact parser MUST reject a V2
+container and a V2 artifact parser MUST reject a V1 container. A parser must
+not silently downgrade or infer a format from payload shape.
+
+The IANA media type and extension are shared by both generations:
+`application/vnd.majikah.muid` and `.muid`.
+
+## 3. MUID V1 payload
+
+The V1 CBOR root document contains:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `version` | Yes | CBOR payload schema version, currently 1 |
+| `version` | Yes | Integer `1` |
 | `id` | Yes | MUID identity identifier |
-| `signing_key` | Yes | Versioned namespaced public key set |
-| `signature` | Yes | Compact hybrid identity signature |
+| `signing_key` | Yes | Version-1 namespaced public-key registry |
+| `signature` | Yes | Compact Majik Signature V1 identity attestation |
 | `private_info` | No | Encrypted MajikEnvelope v3 |
 
-The CBOR map keys and descriptive identifiers remain text strings. Cryptographic
-binary values are CBOR byte strings, not Base64 text.
+The V1 wire keys use the legacy snake_case field names. Cryptographic bytes
+are CBOR byte strings, not Base64 text. JSON-facing types use canonical
+padded Base64 for byte values.
 
-### 3.1 signing_key
+### 3.1 V1 signing-key registry
 
-`signing_key` contains:
+`signing_key` contains `version: 1`, a raw 32-byte `fingerprint`,
+a positive uint32 `keysVersion`, and an array of `{ id, publicKey }`
+entries.
 
-- `version: 1`
-- `fingerprint`: raw 32-byte fingerprint
-- `keysVersion`: positive uint32 revision for the identity's public-key set; starts at 1 and increments for each signed add, remove or update
-- `keys`: array of `{ id, publicKey }` entries
+V1 requires the four core namespaces:
 
-Key identifiers use Majik Key's `family:name` namespace convention, for
-example `classic:x25519`, `classic:ed25519`, `pq:ml-kem-768` and
-`pq:ml-dsa-87`.
+| Namespace | Algorithm | Purpose |
+|---|---|---|
+| `classic:x25519` | X25519 | Majik Key identity fingerprint and envelope recipient binding |
+| `classic:ed25519` | Ed25519 | Classical signature component |
+| `pq:ml-kem-768` | ML-KEM-768 | Post-quantum envelope key encapsulation |
+| `pq:ml-dsa-87` | ML-DSA-87 | Post-quantum signature component |
 
-MUID v1 requires those four core key identifiers. Every key identifier must
-be a value exported by `KeyId` from `@majikah/majik-key`; unknown namespace
-strings are rejected even when they follow the `family:name` syntax. The
-presence of a registered identifier does not mean its algorithm is enabled or
-trusted. Domain-level mutation APIs accept only stored, implemented algorithms
-that are not reserved or unsupported. Duplicate identifiers are rejected and
-key entries are emitted in ordinal identifier order.
+Every identifier MUST be a registered `KeyId` from
+`@majikah/majik-key`. Unknown identifiers and duplicate entries are rejected.
+Entries are emitted in ordinal identifier order. The identity fingerprint is
+SHA-256 of the raw X25519 public key. The V1 registry is bounded to 64
+entries; identifiers are at most 128 characters and each raw public-key
+value is at most 16 KiB. The registry includes all four required core entries.
 
-The identity-level `MajikUniversalID.addPublicKey()`,
-`removePublicKey()` and `updatePublicKey()` methods require the currently
-bound `MajikKey` to be unlocked. Each operation increments `keysVersion`,
-recomputes the v2 identity commitment and verifies a new hybrid attestation
-from the current bound signing keys before changing the in-memory identity.
-The four core keys cannot be changed independently; use the key-rotation flow.
-Removing an optional entry removes it from the MUID identity's published key
-set, not from the underlying Majik Key account.
+The domain mutation APIs require the currently bound, unlocked `MajikKey`.
+Each add, remove, or update increments `keysVersion`, recalculates the
+historical identity commitment as applicable, and verifies a replacement
+Signature V1 attestation before committing. Core keys cannot be mutated
+independently; use key rotation. Removing an optional namespace changes only
+the MUID identity's published key set, not the underlying Majik Key account.
 
-### 3.2 signature
+### 3.2 V1 signature record
 
-`signature` is the compact Majik Signature representation. It does not embed
-signer public keys; those are resolved from `signing_key`.
+The V1 `signature` field is the compact Signature V1 identity projection.
+Signer public keys are resolved from the V1 key registry rather than copied
+into the signature record.
 
-CBOR byte strings include:
+Its CBOR-native cryptographic values have fixed sizes: signer fingerprint
+32 bytes, content hash 32 bytes, Ed25519 signature 64 bytes, and FIPS 204
+ML-DSA-87 signature 4,627 bytes. Optional allowlist, version-chain, and
+session-context hashes are 32 bytes each. The advisory content type and
+signature timestamp are text. The signer fingerprint MUST equal the registry
+fingerprint. Signature V1 semantics remain in force for all historical V1
+identity records, even when an application uses Majik Signature 2.x; callers
+must use the explicit V1 handler for these records. The serialized identity
+signature is bounded to 64 KiB.
 
-- `signerId`: 32 bytes
-- `contentHash`: 32 bytes
-- `edSignature`: 64 bytes
-- `mlDsaSignature`: 4,627 bytes for FIPS 204 ML-DSA-87
-- Optional allowlist, version-chain and session-context hashes: 32 bytes each
+### 3.3 V1 encrypted private information
 
-Timestamp and advisory content-type fields remain text strings. Optional
-properties are omitted when absent. The signer fingerprint must match
-`signing_key.fingerprint`.
+The optional `private_info` value is MajikEnvelope v3 represented with
+CBOR-native byte strings. It supports the existing single-recipient and
+group-recipient envelope shapes.
 
-### 3.3 private_info
+The single-recipient payload contains a 12-byte IV, AES-GCM ciphertext
+(including its 16-byte authentication tag), and 1,088-byte ML-KEM-768
+encapsulation ciphertext. Group payloads contain the same IV and ciphertext,
+plus up to 128 recipient entries. Each recipient entry contains a 32-byte
+fingerprint, 1,088-byte ML-KEM ciphertext, and 32-byte encrypted AES key.
+The encrypted ciphertext is bounded to 16 MiB.
 
-`private_info` is MajikEnvelope v3 converted to CBOR-native byte strings.
+The envelope fingerprint MUST match the MUID registry fingerprint. Group
+recipient entries MUST be unique and are serialized in fingerprint order.
+Neither an envelope `plaintext` property nor decrypted in-memory profile
+data may be encoded. The `private_info` field may be absent for a historical
+identity in the pending-reverification state, before private information is
+re-encrypted under the active key. The codec does not infer verification
+tier; the domain layer validates whether absence is allowed for the identity.
 
-Single-recipient payload:
+## 4. MUID V2 payload
 
-- `iv`: 12 bytes
-- `ciphertext`: AES-GCM ciphertext including its authentication tag
-- `mlKemCipherText`: 1,088-byte ML-KEM-768 encapsulation
+The V2 CBOR root document contains:
 
-Group-recipient payload:
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | Yes | Integer `2` |
+| `id` | Yes | Bounded MUID identity identifier |
+| `userId` | Yes | MajikUser identifier |
+| `accountId` | Yes | Tenant/account scope |
+| `username` | Yes | Username string or CBOR null |
+| `createdAt` | Yes | Canonical ISO 8601 creation timestamp |
+| `signingKey` | Yes | Version-2 namespaced public-key registry |
+| `signature` | Yes | Complete Signature V2 record as a CBOR byte string |
+| `privateInfo` | No | Encrypted MajikEnvelope v3 |
 
-- `iv`: 12 bytes
-- `ciphertext`: AES-GCM ciphertext including its authentication tag
-- `keys`: recipient entries containing a 32-byte fingerprint, 1,088-byte
-  ML-KEM-768 encapsulation and 32-byte encrypted AES key
+V2 uses the camelCase field names shown above. Unknown root or nested fields
+are rejected. Cryptographic byte values are CBOR byte strings. The embedded
+Signature V2 CBOR record is opaque to MUID and is decoded by the
+Majik Signature V2 parser so its schema and validation rules remain owned by
+that package.
 
-The envelope fingerprint must match the MUID key-set fingerprint. Recipient
-entries must be unique and are emitted in fingerprint order.
+### 4.1 V2 signing-key registry
 
-The optional MajikEnvelope `plaintext` property and MUID's in-memory
-`rehydrated` private-personal-information value are never encoded. The MUID
-artifact contains encrypted private information only.
+`signingKey` contains `version: 2`, a raw 32-byte `fingerprint`, a
+positive uint32 `keysVersion`, and an array of `{ id, publicKey }` entries.
 
-The `private_info` field may be absent for identities in the existing
-pending-reverification state, before private information is re-encrypted under
-the active key. The codec does not infer tier state; the domain layer validates
-whether absence is allowed for a given identity.
+Every key ID MUST be registered in Majik Key's `KeyId` namespace. Duplicate
+identifiers are forbidden; entries are normalized into ordinal identifier
+order. The registry contains between 2 and 64 entries, each ID is at most
+128 characters, and each raw public key is non-empty and at most 16 KiB.
 
-## 4. Encoding and compatibility
+The registry MUST contain `classic:x25519`. Its public key is exactly 32
+bytes, and the fingerprint MUST equal SHA-256 of those raw bytes. The identity
+ID, user ID, account ID, and non-null username are each limited to 256
+characters. Other
+registered public-key entries are not constrained to V1's fixed four-key
+profile. A namespace being registered does not itself guarantee that its
+algorithm is enabled or usable by the runtime; Majik Key and Majik Signature
+enforce algorithm availability and policy.
 
-MUID v1 uses ordinary CBOR maps and native byte strings through `cbor-x`.
-The decoder accepts exactly one top-level CBOR data item and rejects trailing
-CBOR items. The encoder enforces a 16 MiB payload limit.
+The Signature V2 record's signer fingerprint MUST match the registry
+fingerprint. Every signer key in the signature record MUST exist in the MUID
+registry with identical public-key bytes. The registry may also contain
+additional keys, including encryption keys not used for attestation.
 
-The logical JSON types use Base64 for byte fields to interoperate with existing
-Majik Envelope and Majik Signature APIs. Conversion to binary decodes those
-values before CBOR encoding; conversion back re-encodes byte strings as
-canonical padded Base64.
+### 4.2 Majik Signature V2 identity attestation
 
-The codec normalizes key-entry ordering, but does not claim that the complete
-CBOR output is RFC 8949 deterministic/canonical CBOR. Identity hashing and
-signed canonical payloads must use their own explicitly specified canonical
-construction and must not depend on incidental CBOR map ordering.
+The V2 `signature` field contains exactly one Signature V2 CBOR record.
+It MUST declare both `version: 2` and `payloadVersion: 2`. A migrated
+Signature V1 record is not a valid V2 attestation.
 
-## 5. Security boundaries
+The record carries its signer fingerprint, algorithm-specific signer keys
+and signatures, timestamp, optional signed metadata, and a content hash
+containing a registered MajikHash algorithm identifier and digest. MUID
+validates the record through `MajikSignatureRecordV2.fromCBOR()`.
 
-- A valid header or successful CBOR parse does not make an identity trusted.
-- The codec performs structural validation, not signature verification.
-- Applications must verify identity hashes and the compact signature before
-  trusting the document.
-- The encrypted private envelope must be decrypted only with the intended
-  Majik Key.
-- No private signing key, KEM secret key or decrypted personal information may
-  appear in a MUID artifact.
-- Every public-key identifier must be registered in Majik Key's `KeyId`
-  namespace. Registered-but-disabled algorithms may be represented in an
-  imported artifact, but the mutation API only adds enabled stored algorithms.
-  Unknown namespace strings are rejected by the parser.
-- MUID files should be stored in private object storage and access-controlled
-  by the application.
+The content hash MUST equal the registered MajikHash digest of the canonical
+identity transcript defined in section 5. There is no implicit fallback to
+SHA-256 or SHA3. The default newly created identity profile is hybrid
+Ed25519 + ML-DSA-87. Callers may select another supported registered signing
+profile and hash algorithm through the V2 creation options.
 
-## 6. Versioning
+## 5. Canonical V2 identity transcript
 
-Container version and payload version are independent:
+The identity attestation commits to account ownership, tenant scope, username,
+creation time, key registry, and encrypted private-info state. The transcript
+is independent of JSON property order and CBOR map ordering.
 
-- Header byte 4 selects container framing.
-- Root CBOR `version` selects payload schema.
+Every variable-length byte string is prefixed by an unsigned 32-bit
+big-endian byte length. The transcript is the concatenation of:
 
-A reader must reject an unsupported container or payload version rather than
-guessing a schema. Future incompatible wire changes require an explicit
-version change. Optional additions within v1 must not reinterpret existing
-fields.
+1. UTF-8 domain separator `majik-universal-id-identity-v2\0`;
+2. length-prefixed UTF-8 identity `id`;
+3. length-prefixed UTF-8 MajikUser identifier `userId`;
+4. length-prefixed UTF-8 tenant/account scope `accountId`;
+5. username marker: `0x00` for null, or `0x01` followed by a
+   length-prefixed UTF-8 username;
+6. length-prefixed UTF-8 canonical ISO 8601 `createdAt`;
+7. length-prefixed raw 32-byte signing-key fingerprint;
+8. unsigned uint32 `keysVersion`;
+9. unsigned uint32 number of key entries;
+10. each key entry, sorted by ordinal `id`, as length-prefixed UTF-8 `id`
+    followed by length-prefixed raw public-key bytes;
+11. private-info marker: `0x00` if absent or `0x01` if present.
 
-## 7. Signature protocol compatibility
+When private info is present, append the uint32 envelope version (currently
+3), length-prefixed raw envelope fingerprint, length-prefixed IV,
+length-prefixed ciphertext including its authentication tag, and payload
+discriminator `0x01` for single-recipient or `0x02` for group-recipient.
 
-The MUID container/payload version and the historical identity version are
-independent from the Majik Signature protocol version.
+For a single-recipient payload, append the length-prefixed ML-KEM ciphertext.
+For a group-recipient payload, append uint32 recipient count followed by
+recipients sorted by raw fingerprint bytes. Each recipient contributes three
+separately length-prefixed byte strings: fingerprint, ML-KEM ciphertext, and
+encrypted AES key.
 
-MUID identity v1 and v2 records produced by the 1.x SDK use the frozen Majik
-Signature V1 record format for their identity attestations. The 1.x SDK may
-depend on Majik Signature 2.x, but it must call the explicit V1 handler for
-these existing record types. The default signing protocol of the dependency
-must not implicitly change the MUID wire representation.
+The Majik Signature V2 content hash is computed over these transcript bytes
+using the algorithm declared by the signature record. A content-hash mismatch
+is an integrity error and MUST be rejected before signature verification.
 
-Readers must continue to verify existing MUID v1/v2 attestations using
-Signature V1 semantics. A future MUID protocol may adopt Signature V2 only
-with an explicit protocol/profile and payload-schema change.
+## 6. Encrypted private information
 
-## 8. Current implementation limits
+Both protocol generations carry encrypted MajikEnvelope v3 private
+information in this release. The current envelope profile uses ML-KEM-768
+with AES-GCM authenticated encryption and supports its existing
+single-recipient and group-recipient shapes.
 
-- Maximum complete file size: 16 MiB + 10-byte header.
-- Maximum key entries: 64.
-- Maximum public-key byte string: 16 KiB.
-- Maximum group recipients: 128.
-- Maximum encrypted ciphertext byte string: 16 MiB.
+The envelope fingerprint MUST match the corresponding identity key-set
+fingerprint. V2 rejects an own `plaintext` property. Decrypted profile data
+is memory-only and is never included in a persisted JSON projection, compact
+projection, or binary artifact.
+
+MUID V2 does not currently define a KEM agility mechanism. A future envelope
+profile requires an explicitly supported MajikEnvelope version and a
+documented protocol change; it must not be inferred from key or ciphertext
+lengths.
+
+## 7. JSON and split-persistence representations
+
+### 7.1 V1 compact projection and split bundle
+
+The V1 split-persistence bundle has the logical shape:
+
+~~~typescript
+interface MajikUniversalIDBundle {
+  version: 1;
+  compact: MajikUniversalIDCompactJSON;
+  muid: Blob | Uint8Array | ArrayBuffer;
+}
+~~~
+
+The compact record has `compact_version: 1` and retains the historical
+`identity_version: 1 | 2`. It contains identity and account coordinates,
+the public X25519 key, user reference, public profile and Didit metadata,
+settings, timestamps, integrity hash, and the non-cryptographic key metadata
+`kdf_version` and `registered_at`. It deliberately omits the complete
+signing-key bundle, full identity signature, and encrypted private envelope.
+Its private-info field is exactly `{ encrypted: true }`.
+
+The companion version-1 `.muid` artifact carries the namespaced key set,
+compact hybrid signature, and encrypted MajikEnvelope v3. The compact row
+alone is not a complete identity and must not be passed to `fromJSON()`.
+Reconstruct through `fromBundle()`.
+
+V1 bundle reconstruction validates the plain-object bundle and compact schema,
+parses the artifact, cross-checks the identity ID and key-set fingerprint,
+checks that the signature signer matches the fingerprint, compares the core
+public keys and signing-key metadata, and validates private-envelope state.
+It then verifies the historical identity hash and hybrid identity attestation
+before returning the domain identity. The legacy parser normalizes historical
+timestamp representations before signature verification. A supplied key may
+be used for an in-memory private-info decryption attempt; decryption failure
+does not change the persisted representation.
+
+### 7.2 V2 full JSON
 
 
-## 9. MUID v2 identity and compact database projection
+The V2 full-JSON compatibility form retains the profile and verification
+metadata needed by existing integrations. It contains `protocol_version: 2`,
+`compatibility_signature_v1` (a Signature V1 bridge used only to rebuild
+the retained V1 compatibility domain state), and `muid_v2` (the complete
+authoritative V2 artifact encoded as canonical Base64).
 
-The binary container and CBOR payload remain at version 1. These versions
-describe framing and the portable artifact schema; they are independent from
-the identity hash/signature generation stored in the companion identity row.
-A MUID payload can therefore carry a v2 identity attestation without changing
-the container or payload version.
+The full JSON form does not duplicate the full V2 public-key registry or
+encrypted private envelope. The V2 artifact is authoritative for those values
+and for the Signature V2 identity attestation. The loader validates the
+compatibility projection against the artifact before returning a domain
+identity.
 
-The compact database projection has compact_version: 1 and carries the
-identity's non-cryptographic profile, verification state, settings, identity
-coordinates, hash, and minimal key metadata (kdf_version and registered_at).
-It deliberately omits:
+### 7.3 Compact projection and bundle
 
-- the compatibility signing_key projection;
-- the namespaced signing_key_set;
-- the full identity signature projection; and
-- metadata.private.envelope.
+The V2 bundle has the logical shape:
 
-The compact private field remains exactly { encrypted: true }. Decrypted
-private information is never included. The omitted key set, compact hybrid
-attestation, and encrypted private envelope are stored in the companion
-.muid artifact. This split keeps large cryptographic values out of the
-database row while keeping the identity record independently queryable.
+~~~typescript
+interface MajikUniversalIDV2Bundle {
+  version: 2;
+  compact: MajikUniversalIDV2CompactJSON;
+  muid: Uint8Array | ArrayBuffer | Blob;
+}
+~~~
 
-## 10. Split persistence bundle
+The V2 compact projection extends the legacy compact row: it retains
+`compact_version: 1` and the historical `identity_version`, and adds
+`protocol_version: 2` plus `compatibility_signature_v1`. This is intentional:
+`compact_version` describes the compact-row schema, `identity_version`
+describes the historical identity hash profile, `protocol_version` selects
+MUID V2 behavior, and the outer bundle `version: 2` identifies the V2 bundle
+shape. These values are not interchangeable.
 
-The SDK bundle shape is:
+The compact projection contains queryable identity coordinates and profile,
+verification, settings, hash, and minimal key metadata. It deliberately omits
+the complete namespaced public-key registry and encrypted private envelope.
+Its private-info metadata is represented only as `{ encrypted: true }`.
+The companion `.muid` artifact contains the authoritative cryptographic
+material.
 
-    interface MajikUniversalIDBundle {
-      version: 1;
-      compact: MajikUniversalIDCompactJSON;
-      muid: Blob | Uint8Array | ArrayBuffer;
-    }
+Use `toBundle()` and `fromBundle()` for split persistence. Do not pass the
+compact projection alone to `fromJSON()`. Reconstruction cross-checks
+identity ID, user ID, account ID, username, creation timestamp, key metadata,
+signer fingerprint, signature keys, and private-envelope state before
+returning the identity.
 
-Persist compact as the JSON/database record and muid as the complete binary
-file in private object storage. The compact object is not a standalone
-identity and must not be supplied to fromJSON(); use fromBundle() with both
-components.
+The version-1 bundle remains supported through the version-aware root domain
+facade and the explicit V1 entry point.
 
-## 11. Bundle reconstruction and trust
+## 8. Parsing, verification, and trust
 
-fromBundle() parses the binary container, then cross-checks:
+The complete artifact parser checks container framing, bounded input, CBOR
+structure, schema fields, byte lengths, namespace registration, key
+relationships, transcript binding, and cross-field consistency. The lightweight
+`isMUID()` and `getVersion()` helpers only inspect the magic prefix and header
+version; they do not validate the complete container. Structural parsing and
+cryptographic verification are distinct operations.
 
-- compact identity ID against the CBOR document ID;
-- compact X25519 public key against the namespaced key set;
-- signature signer fingerprint against the key-set fingerprint;
-- private-envelope presence and pending-reverification state; and
-- the reconstructed compatibility key and signature projections.
+- `MajikUniversalIDMUID.from()` parses the current V2 artifact.
+- `MajikUniversalIDMUIDV1.from()` parses a legacy V1 artifact.
+- The V1 and V2 `from()` methods perform full structural decoding; their
+  `isMUID()` and `getVersion()` helpers are lightweight header inspection.
+- `verifyIdentityAttestation()` verifies the V2 Signature V2 record against
+  the signer public keys embedded in that artifact.
+- `MajikUniversalID.fromJSON()` and `fromBundle()` reconstruct a domain
+  identity and cross-check the artifact against the compatibility projection.
 
-It then verifies the identity integrity hash and hybrid identity attestation
-before returning a trusted domain object. Legacy v1 identity hashes remain on
-the existing v1 verification path; the bundle adapter does not silently
-rewrite or upgrade a legacy identity hash. The original full JSON and Base64
-APIs remain supported for legacy records.
+A self-contained artifact cannot establish an independent trust anchor.
+Applications MUST compare the signer fingerprint and relevant public keys
+with an independently trusted account, identity provider, or authenticated
+key registry before treating the identity as externally trusted. Server-side
+authorization, tenant policy, revocation, and persistence concurrency remain
+application responsibilities.
 
-The .muid parser itself remains structural-only. A successful parse does not
-establish identity trust; callers should use the domain-level bundle
-reconstruction API before relying on the identity.
+## 9. Encoding, input bounds, and security requirements
+
+Both payload generations use CBOR maps and native byte strings. V1 normalizes
+key-entry ordering, but the codec does not claim to emit RFC 8949 deterministic
+CBOR. V2 identity signing does not depend on map ordering: it hashes the
+separately specified canonical transcript. Readers consume exactly one root
+CBOR item and reject trailing data.
+
+The current implementation applies the following principal bounds:
+
+| Input or field | Limit |
+|---|---:|
+| V1/V2 CBOR payload | 16 MiB |
+| Complete artifact | 16 MiB + 10-byte header |
+| JSON deserialization input | 24 MiB |
+| JSON graph depth | 32 |
+| JSON graph nodes | 100,000 |
+| CBOR nesting depth | 32 |
+| CBOR items | 100,000 |
+| V1/V2 key registry entries | 64 |
+| Key identifier length | 128 characters |
+| Raw public-key entry | 16 KiB |
+| V2 Signature CBOR record | 2 MiB |
+| V2 identity/ownership text fields (ID, user ID, account ID, username) | 256 characters |
+| V1 group recipients | 128 |
+| V1 encrypted ciphertext | 16 MiB |
+
+Implementations MUST reject oversized input before reading or decoding the
+full value where the input API exposes its size. JSON validation must not
+invoke accessor properties or accept cycles, sparse arrays, unsupported
+prototypes, unexpected symbol fields, excessive nesting, or excessive item
+counts. Base64 values must be canonical and size-bounded before decoding.
+CBOR parsing must enforce depth/item bounds, validate UTF-8, consume exactly
+one top-level data item, and reject trailing bytes.
+
+Private signing keys, KEM secret keys, decrypted personal information, and
+plain-text private envelopes MUST NOT be serialized into a MUID artifact.
+Persisted artifacts should be stored in private, access-controlled storage.
+
+## 10. V1 compatibility and V1-to-V2 migration
+
+The package root is V2-first, but remains version-aware when loading
+historical records:
+
+- New root-level identities use protocol V2.
+- Historical V1 JSON and version-1 bundles load with their original V1
+  verification semantics by default.
+- Loading a V1 identity does not silently change its protocol or re-sign it.
+- The explicit `/v1` and `/protocol/v1` entry points remain available for
+  legacy integrations.
+
+Migration is opt-in. Use `migrateToV2: true` with `fromJSON()` or
+`fromBundle()`, or call `migrateToV2(key)` on an already loaded V1 facade.
+The supplied `MajikKey` MUST be unlocked and its fingerprint MUST match the
+existing identity signer.
+
+For a historical identity hash profile 1, migration first derives the current
+namespaced key-set commitment and upgrades/re-signs the compatibility identity
+projection using the explicit Signature V1 handler. It then creates a
+separate Signature V2 attestation over the V2 canonical identity transcript.
+Both results are verified before the facade replaces its state. An identity
+already represented by V2 is left unchanged. If a key is locked, mismatched,
+or a validation step fails, migration rejects and does not partially replace
+the facade's state.
+
+A historical public-only artifact can be parsed and verified as V1, but it
+cannot be re-signed into V2 without the matching unlocked private key. Source
+JSON, bundles, and binary artifacts are not modified by the migration API.
+
+## 11. SDK entry points
+
+| Import | Meaning |
+|---|---|
+| `@majikah/majik-universal-id` | V2-default domain and artifact APIs, plus root-level V1 compatibility aliases |
+| `@majikah/majik-universal-id/v2` | Explicit V2 exports |
+| `@majikah/majik-universal-id/protocol/v2` | Explicit V2 protocol exports |
+| `@majikah/majik-universal-id/v1` | Explicit V1 compatibility exports |
+| `@majikah/majik-universal-id/protocol/v1` | Explicit V1 protocol exports |
+
+The root names `MajikUniversalID` and `MajikUniversalIDMUID` refer to the
+current V2 implementations. The explicit root aliases
+`MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` refer to V1. The versioned
+entry points export the version-local class names without changing their
+protocol semantics.

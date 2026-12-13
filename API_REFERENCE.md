@@ -1,0 +1,112 @@
+# API Reference
+
+This file maps the supported public entry points and API groups. Exact TypeScript
+signatures, overloads, generic constraints, and detailed parameter contracts
+are maintained in the exported declaration files and source JSDoc.
+
+## Package entry points
+
+| Import path | API |
+|---|---|
+| `@majikah/majik-universal-id` | V2-default identity and artifact APIs, shared core types/utilities/errors, and explicit V1 aliases |
+| `@majikah/majik-universal-id/v2` | V2 domain and artifact APIs |
+| `@majikah/majik-universal-id/protocol/v2` | Equivalent explicit V2 protocol entry point |
+| `@majikah/majik-universal-id/v1` | V1 compatibility domain and artifact APIs |
+| `@majikah/majik-universal-id/protocol/v1` | Equivalent explicit V1 protocol entry point |
+
+The root `MajikUniversalID` and `MajikUniversalIDMUID` names resolve to V2.
+The root aliases `MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` resolve
+to V1. The V1 and V2 namespaces expose the corresponding version-local
+exports.
+
+## Domain identity
+
+### `MajikUniversalID` / `MajikUniversalIDV2`
+
+The version-aware root facade creates V2 identities and can reconstruct
+historical V1 records without silently migrating them.
+
+| API | Use |
+|---|---|
+| `create(user, key, options)` | Create a new V2-attested identity |
+| `fromJSON(value, options?)` | Reconstruct a full JSON identity; supports explicit migration options |
+| `fromBase64(value, options?)` | Reconstruct from Base64 full JSON |
+| `fromBundle(bundle, options?)` | Reconstruct from a compact projection plus binary artifact |
+| `migrateToV2(key)` | Explicitly migrate a loaded V1 identity using its matching unlocked key |
+| `toJSON()`, `toBase64()` | Export the full compatibility representation |
+| `toCompact()` | Export the queryable database projection |
+| `toMUID()`, `toMUIDBytes()` | Export the version-appropriate binary artifact |
+| `toBundle()` | Export split persistence |
+| `signContent()`, `verifyContent()`, `verifyText()` | Content signing and verification |
+| `signFile()`, `verifyFile()` | File signing and verification |
+| `addPublicKey()`, `updatePublicKey()`, `removePublicKey()` | Mutate the namespaced key set and re-attest |
+| `updateUsername()`, `clearUsername(key)` | Make a signed username change |
+| `rotateKey()`, `rotateKeyWithSigner()` | Rotate identity keys with managed or external signer flows |
+| `decryptPrivate()`, `sharePrivate()` | Decrypt or share encrypted private information |
+| `validate()`, `verifyIdentityAttestationAsync()` | Inspect local consistency and verify the V2 identity attestation |
+
+The facade also exposes the retained profile, consent, verification, Didit,
+and settings lifecycle methods. On V2 identities, any operation that changes a
+signed claim or key registry must create and verify a replacement attestation.
+A property assignment to `username` is available only for historical V1
+objects; use `updateUsername(username, key)` or `clearUsername(key)` for V2.
+
+### Explicit V1 domain API
+
+Import from `@majikah/majik-universal-id/v1` or use the root
+`MajikUniversalIDV1` alias. This preserves historical identity hash profiles,
+Signature V1 semantics, and existing V1 serialized formats.
+
+## Binary artifact
+
+### `MajikUniversalIDMUID` / `MajikUniversalIDMUIDV2`
+
+The current artifact API parses and serializes MUID V2 binary files.
+
+| API | Use |
+|---|---|
+| `fromDocument(document)` | Validate and create an artifact from a logical V2 document |
+| `from(input)` | Parse a V2 artifact from Blob, Uint8Array, or ArrayBuffer |
+| `isMUID(input)`, `getVersion(input)` | Inspect container identity and version |
+| `getPublicKeys(input)`, `getPublicKey(input, namespace)` | Read registered public keys |
+| `toJSON()` | Return a detached logical JSON document |
+| `buildIdentityTranscript()` | Build the canonical signed V2 identity transcript |
+| `verifyIdentityAttestation()` | Verify the embedded Signature V2 identity attestation |
+| `toCBOR()`, `toBytes()`, `toBlob()` | Encode the artifact |
+| `fileExtension`, `mediaType` | Read artifact metadata |
+
+Artifact parsing validates structure and schema. It does not create an
+independent trust anchor. Applications must compare embedded signer keys with
+an independently trusted account or key registry.
+
+For V1 artifacts, import `MajikUniversalIDMUIDV1` from the root or
+`MajikUniversalIDMUID` from the `/v1` entry point.
+
+## V2 wire and schema exports
+
+The V2 entry point exports `buildMUIDV2IdentityTranscript`, binary framing
+and size constants, and the V2 document, key-set, and bundle types. The
+normative field layouts and limits are in [MUID_SPEC.md](./MUID_SPEC.md).
+
+## Shared core API
+
+The root package also exports shared domain enums, schema types, validation
+and verification results, error classes and type guards, Didit webhook
+schemas/mappers, hashing and serialization utilities, and the singleton
+`diditMapper`. These are documented at their declarations in `src/core`;
+this reference does not replace the exported TypeScript types or their JSDoc.
+
+## Serialization and trust guidance
+
+- Use `toBundle()` and `fromBundle()` for split persistence; compact JSON
+  alone is not a complete identity.
+- Treat input JSON and binary artifacts as untrusted until reconstructed
+  through the domain API and checked against an independent trust source.
+- A V1 load remains V1 unless migration is explicitly requested.
+- V1-to-V2 migration requires the matching unlocked `MajikKey` and does not
+  mutate the source JSON, bundle, or bytes.
+- Decrypted personal information is memory-only and must never be persisted
+  in a MUID representation.
+
+See [README.md](./README.md) for examples and
+[MUID_SPEC.md](./MUID_SPEC.md) for the normative protocol contract.

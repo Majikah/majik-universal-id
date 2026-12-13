@@ -15,12 +15,14 @@ import type {
   MUIDEnvelopeCBOR,
 } from "../v1/muid/types.js";
 
+/** JSON representation of one namespaced public-key registry entry. The key bytes use canonical padded Base64. */
 export interface MUIDV2PublicKeyEntryJSON {
   id: KeyId;
   /** Canonical padded Base64-encoded raw public-key bytes. */
   publicKey: string;
 }
 
+/** Decoded public-key registry entry with detached raw key bytes. */
 export interface MUIDV2PublicKey {
   readonly id: KeyId;
   readonly publicKey: Uint8Array;
@@ -76,6 +78,7 @@ export interface MUIDV2PublicKeyEntryCBOR {
   publicKey: Uint8Array;
 }
 
+/** CBOR-native MUID V2 key-set registry with a raw fingerprint and raw public-key byte strings. */
 export interface MUIDV2SigningKeyCBOR {
   version: 2;
   fingerprint: Uint8Array;

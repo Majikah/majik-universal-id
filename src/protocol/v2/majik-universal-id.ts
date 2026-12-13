@@ -80,6 +80,7 @@ import {
   computeMUIDIdentityHashV2,
 } from "../../core/utils.js";
 
+/** Options for creating a protocol V2 identity, including optional Signature V2 algorithms and transcript hash selection. */
 export interface CreateUniversalIDV2Options extends CreateUniversalIDOptions {
   /** Selected V2 signature algorithms. Omit to use the current hybrid defaults. */
   signatureAlgorithms?: readonly KeyId[];
@@ -87,6 +88,7 @@ export interface CreateUniversalIDV2Options extends CreateUniversalIDOptions {
   hashAlgorithm?: HashAlgorithmId;
 }
 
+/** Full JSON persistence shape for a V2 identity. The `muid_v2` field is the authoritative V2 artifact; the V1 signature is retained only as a compatibility bridge. */
 export type MajikUniversalIDV2JSON = Omit<
   MajikUniversalIDJSON,
   "signature" | "signing_key_set"
@@ -98,12 +100,14 @@ export type MajikUniversalIDV2JSON = Omit<
   muid_v2: string;
 };
 
+/** Compact database projection for a V2 identity. It omits the complete key registry and encrypted private envelope. */
 export interface MajikUniversalIDV2CompactJSON extends MajikUniversalIDCompactJSON {
   protocol_version: 2;
   /** Small legacy projection used only to reconstruct the V1 compatibility domain model. */
   compatibility_signature_v1: MajikIDSignature;
 }
 
+/** Split-persistence bundle pairing a compact V2 identity projection with its companion binary MUID artifact. */
 export interface MajikUniversalIDV2Bundle {
   version: 2;
   compact: MajikUniversalIDV2CompactJSON;
@@ -114,6 +118,7 @@ type LegacySignFileResult = Awaited<ReturnType<MajikUniversalIDV1["signFile"]>>;
 type LegacyFileVerificationResult = Awaited<ReturnType<MajikUniversalIDV1["verifyFile"]>>;
 type LegacyContentSignature = Awaited<ReturnType<MajikUniversalIDV1["signContent"]>>;
 
+/** Signer-callback configuration for key rotation, including the V2 transcript signer required to create the replacement identity attestation. */
 export interface RotateKeyWithSignerV2Options {
   reason: RotationReason;
   newAccountId: string;
@@ -374,6 +379,14 @@ export class MajikUniversalIDV2 {
     return facade;
   }
 
+  /**
+   * Creates a new MUID V2 identity and verifies its initial Signature V2 attestation before returning it.
+ * @param user - The authenticated MajikUser whose identity is being created.
+ * @param key - The unlocked MajikKey that will own and attest the identity.
+ * @param options - Identity, signature-algorithm, and hash-profile options.
+ * @returns A new protocol V2 identity facade.
+ * @throws If the key is locked, does not match the identity, or attestation validation fails.
+   */
   static async create(
     user: MajikUser,
     key: MajikKey,
@@ -625,21 +638,45 @@ export class MajikUniversalIDV2 {
     return this.#artifact ? 2 : 1;
   }
 
+  /**
+   * Returns the authoritative V2 binary artifact, or `undefined` while the facade represents a historical V1 identity.
+   */
   get protocolArtifact(): MajikUniversalIDMUIDV2 | undefined {
     return this.#artifact;
   }
 
+  /**
+   * Returns the stable MUID identity identifier.
+   */
   get id(): string { return this.#legacy.id; }
+  /**
+   * Returns the MajikUser identifier bound to this identity.
+   */
   get userId(): string { return this.#legacy.userId; }
+  /**
+   * Returns the username included in the identity's signed claims.
+   */
   get username(): string | null { return this.#legacy.username; }
+  /**
+   * Returns the username included in the identity's signed claims.
+   */
   set username(value: string | null) {
     if (this.#artifact) {
       throw new Error("A V2 username change must be signed; use updateUsername(username, key).");
     }
     this.#legacy.username = value;
   }
+  /**
+   * Returns the tenant or account scope bound to this identity.
+   */
   get accountId(): string { return this.#legacy.accountId; }
+  /**
+   * Returns the Base64 X25519 public key retained for V1 compatibility.
+   */
   get publicKey(): string { return this.#legacy.publicKey; }
+  /**
+   * Returns the historical identity hash profile version; use `protocolVersion` for the MUID protocol generation.
+   */
   get identityVersion(): 1 | 2 { return this.#legacy.identityVersion; }
   /** V2 namespaced key registry; independent from the historical identity hash version. */
   get signingKeySet(): Readonly<MUIDV2SigningKeyJSON> | undefined {
@@ -655,31 +692,97 @@ export class MajikUniversalIDV2 {
   }
   /** Original V1 key-set projection used by the compatibility domain model. */
   get legacySigningKeySet() { return this.#legacy.signingKeySet; }
+  /**
+   * Returns the compatibility Majik Key public bundle.
+   */
   get signingKey() { return this.#legacy.signingKey; }
+  /**
+   * Returns the current compatibility identity hash.
+   */
   get hash(): string { return this.#legacy.hash; }
+  /**
+   * Returns the canonical identity creation timestamp.
+   */
   get timestamp(): string { return this.#legacy.timestamp; }
+  /**
+   * Returns the most recent compatibility-domain update timestamp.
+   */
   get lastUpdate(): string { return this.#legacy.lastUpdate; }
+  /**
+   * Returns the identity's derived verification tier.
+   */
   get tier() { return this.#legacy.tier; }
+  /**
+   * Returns the identity's current verification status.
+   */
   get status() { return this.#legacy.status; }
+  /**
+   * Indicates whether the identity has passed its required verification stages.
+   */
   get isVerified() { return this.#legacy.isVerified; }
+  /**
+   * Indicates whether the identity is currently considered trusted by its verification state.
+   */
   get isTrusted() { return this.#legacy.isTrusted; }
+  /**
+   * Returns the verification timestamp, when the identity has been verified.
+   */
   get verifiedAt() { return this.#legacy.verifiedAt; }
+  /**
+   * Indicates whether the identity currently permits signed mutations.
+   */
   get isMutable() { return this.#legacy.isMutable; }
+  /**
+   * Indicates whether the post-verification mutation lock is active.
+   */
   get isVerificationLocked() { return this.#legacy.isVerificationLocked; }
+  /**
+   * Returns the remaining duration of the verification lock in days.
+   */
   get verificationLockDaysRemaining() { return this.#legacy.verificationLockDaysRemaining; }
+  /**
+   * Indicates whether the compatibility domain model currently restricts the identity.
+   */
   get isRestricted() { return this.#legacy.isRestricted; }
+  /**
+   * Returns a summarized view of the identity's verification state.
+   */
   get verificationSummary() { return this.#legacy.verificationSummary; }
+  /**
+   * Returns the legacy Base64 key projection retained for compatibility.
+   */
   get mlKey() { return this.#legacy.mlKey; }
+  /**
+   * Returns the associated MajikUser reference.
+   */
   get userRef() { return this.#legacy.userRef; }
+  /**
+   * Returns the identity's settings.
+   */
   get settings() { return this.#legacy.settings; }
+  /**
+   * Returns the identity's profile and verification metadata.
+   */
   get metadata() { return this.#legacy.metadata; }
+  /**
+   * Indicates whether encrypted private information has been decrypted into this instance.
+   */
   get isPrivateDecrypted() { return this.#legacy.isPrivateDecrypted; }
+  /**
+   * Returns decrypted private information; throws while the private profile remains locked.
+   */
   get privateInfo() { return this.#legacy.privateInfo; }
 
+  /**
+   * Returns detached raw public-key bytes from the identity's namespaced key registry.
+   */
   getPublicKeys(): MUIDV2PublicKey[] | MUIDPublicKey[] {
     return this.#artifact ? this.#artifact.getPublicKeys() : this.#legacy.getPublicKeys();
   }
 
+  /**
+   * Returns the raw public-key bytes for a namespace, if that key is registered.
+   */
   getPublicKey(namespace: KeyId): Uint8Array | undefined {
     return this.#artifact
       ? this.#artifact.getPublicKey(namespace)
@@ -691,12 +794,18 @@ export class MajikUniversalIDV2 {
     return this.#artifact ? this.#attestationVerified : this.#legacy.verifyIdentityAttestation();
   }
 
+  /**
+   * Cryptographically verifies the V2 identity attestation against the signer keys embedded in its artifact.
+   */
   async verifyIdentityAttestationAsync(): Promise<VerificationResultV2 | boolean> {
     return this.#artifact
       ? (await this.#artifact.verifyIdentityAttestation())
       : this.#legacy.verifyIdentityAttestation();
   }
 
+  /**
+   * Validates the domain model and its currently loaded protocol representation.
+   */
   validate(): UniversalIDValidationResult {
     const result = this.#legacy.validate();
     if (this.#artifact && !this.#attestationVerified) {
@@ -709,6 +818,9 @@ export class MajikUniversalIDV2 {
     return result;
   }
 
+  /**
+   * Serializes the identity using the full compatibility JSON shape; V2 identities include the authoritative `muid_v2` artifact.
+   */
   toJSON(): MajikUniversalIDV2JSON | MajikUniversalIDJSON {
     if (!this.#artifact) return this.#legacy.toJSON();
 
@@ -733,16 +845,25 @@ export class MajikUniversalIDV2 {
     };
   }
 
+  /**
+   * Serializes the full JSON representation as Base64.
+   */
   toBase64(): string {
     return this.#artifact
       ? objectToBase64(this.toJSON())
       : this.#legacy.toBase64();
   }
 
+  /**
+   * Returns the serialized JSON representation as a string.
+   */
   toString(): string {
     return this.toBase64();
   }
 
+  /**
+   * Creates the compact database projection without duplicating the full key registry or encrypted envelope.
+   */
   toCompact(): MajikUniversalIDV2CompactJSON | MajikUniversalIDCompactJSON {
     const compact = this.#legacy.toCompact();
     if (!this.#artifact) return compact;
@@ -753,17 +874,26 @@ export class MajikUniversalIDV2 {
     };
   }
 
+  /**
+   * Returns the version-appropriate binary artifact object for this identity.
+   */
   toMUID(): MajikUniversalIDMUIDV2 | ReturnType<MajikUniversalIDV1["toMUID"]> {
     if (!this.#artifact) return this.#legacy.toMUID();
     return this.#artifact;
   }
 
+  /**
+   * Encodes the version-appropriate MUID artifact as bytes.
+   */
   toMUIDBytes(): Uint8Array {
     return this.#artifact
       ? this.#artifact.toBytes()
       : this.#legacy.toMUIDBytes();
   }
 
+  /**
+   * Creates a split-persistence bundle containing the compact projection and companion artifact.
+   */
   toBundle(): MajikUniversalIDV2Bundle | MajikUniversalIDBundle {
     if (!this.#artifact) return this.#legacy.toBundle();
     return {
@@ -773,6 +903,12 @@ export class MajikUniversalIDV2 {
     };
   }
 
+  /**
+   * Reconstructs a V1 or V2 identity from untrusted full JSON, validating its protocol-specific signatures and fields.
+ * @param input - Untrusted serialized identity JSON.
+ * @param options - Optional decryption and explicit V1-to-V2 migration settings.
+ * @returns The reconstructed version-aware identity facade.
+   */
   static async fromJSON(
     input: MajikUniversalIDV2JSON | MajikUniversalIDJSON | string,
     options?: FromJSONOptions,
@@ -872,6 +1008,12 @@ export class MajikUniversalIDV2 {
     return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
+  /**
+   * Decodes and reconstructs an identity from canonical Base64-encoded JSON.
+ * @param input - Canonical Base64-encoded full identity JSON.
+ * @param options - Optional deserialization and migration settings.
+ * @returns The reconstructed identity facade.
+   */
   static async fromBase64(
     input: string,
     options?: FromJSONOptions,
@@ -887,6 +1029,12 @@ export class MajikUniversalIDV2 {
     );
   }
 
+  /**
+   * Reconstructs an identity from its compact projection and companion artifact, checking that their claims agree.
+ * @param bundle - Compact projection and companion MUID artifact.
+ * @param options - Optional legacy migration and key-loading options.
+ * @returns The reconstructed and cross-validated identity facade.
+   */
   static async fromBundle(
     bundle: MajikUniversalIDV2Bundle | MajikUniversalIDBundle,
     options?: FromJSONOptions,
@@ -1021,6 +1169,9 @@ export class MajikUniversalIDV2 {
     return MajikUniversalIDV2.#proxy(legacy, artifact, true);
   }
 
+  /**
+   * Returns detached raw public-key bytes from the identity's namespaced key registry.
+   */
   static async getPublicKeys(
     input: Blob | Uint8Array | ArrayBuffer,
   ): Promise<MUIDV2PublicKey[] | MUIDPublicKey[]> {
@@ -1030,6 +1181,9 @@ export class MajikUniversalIDV2 {
       : MajikUniversalIDV1.getPublicKeys(input);
   }
 
+  /**
+   * Returns the raw public-key bytes for a namespace, if that key is registered.
+   */
   static async getPublicKey(
     input: Blob | Uint8Array | ArrayBuffer,
     namespace: KeyId,
@@ -1130,6 +1284,9 @@ export class MajikUniversalIDV2 {
     };
   }
 
+  /**
+   * Verifies a text signature using the protocol-specific verification path.
+   */
   async verifyText(
     text: string,
     signature:
@@ -1149,6 +1306,13 @@ export class MajikUniversalIDV2 {
     return this.verifyContent(text, signature, options);
   }
 
+  /**
+   * Signs a file using the active identity's registered signing profile.
+ * @param file - A supported file-like input.
+ * @param key - The unlocked key bound to the identity.
+ * @param options - Optional file-signing configuration.
+ * @returns The signed file and signature metadata.
+   */
   async signFile(
     file: FileLike,
     key: MajikKey,
@@ -1180,6 +1344,12 @@ export class MajikUniversalIDV2 {
     });
   }
 
+  /**
+   * Verifies a signed file against the signer profile bound to this identity.
+ * @param file - A signed file-like input.
+ * @param options - Optional file-verification configuration.
+ * @returns The protocol-appropriate file verification result.
+   */
   async verifyFile(
     file: FileLike,
     options: VerifyFileV2Options = {},
@@ -1200,22 +1370,37 @@ export class MajikUniversalIDV2 {
     return expectedSignerFromArtifact(this.#artifact);
   }
 
+  /**
+   * Returns the verification stages that have passed.
+   */
   getPassedVerifications(): DiditStage[] {
     return this.#legacy.getPassedVerifications();
   }
 
+  /**
+   * Checks whether a particular verification stage has passed.
+   */
   isVerificationPassed(stage: DiditStage): boolean {
     return this.#legacy.isVerificationPassed(stage);
   }
 
+  /**
+   * Decrypts the encrypted private profile with the bound MajikKey and returns a structured result.
+   */
   async decryptPrivate(key: MajikKey): Promise<DecryptPrivateResult> {
     return this.#legacy.decryptPrivate(key);
   }
 
+  /**
+   * Encrypts/shares the private profile for the configured recipient set.
+   */
   async sharePrivate(options: SharePrivateOptions): Promise<string> {
     return this.#legacy.sharePrivate(options);
   }
 
+  /**
+   * Processes and validates a Didit webhook using the supplied payload, headers, and secret.
+   */
   processWebhook(
     payload: DiditWebhookPayload,
     headers: DiditWebhookHeaders,
@@ -1224,64 +1409,109 @@ export class MajikUniversalIDV2 {
     return this.#legacy.processWebhook(payload, headers, secret);
   }
 
+  /**
+   * Applies a normalized Didit verification result to the compatibility domain state.
+   */
   applyDiditResult(result: DiditMapperResult): this {
     this.#legacy.applyDiditResult(result);
     return this;
   }
 
+  /**
+   * Revokes the current verification state and records the supplied reason.
+   */
   revokeVerification(reason: string): this {
     this.#legacy.revokeVerification(reason);
     return this;
   }
 
+  /**
+   * Moves the identity into a state that requires verification again.
+   */
   requireReverification(reason?: string): this {
     this.#legacy.requireReverification(reason);
     return this;
   }
 
+  /**
+   * Synchronizes the identity's MajikUser reference from the supplied user object.
+   */
   syncUserRef(user: MajikUser): this {
     this.#legacy.syncUserRef(user);
     return this;
   }
 
+  /**
+   * Updates the profile display name.
+   */
   updateDisplayName(displayName: string): this {
     this.#legacy.updateDisplayName(displayName);
     return this;
   }
 
+  /**
+   * Applies a partial update to the identity's settings.
+   */
   updateSettings(updates: Partial<MajikIDSettings>): this {
     this.#legacy.updateSettings(updates);
     return this;
   }
 
+  /**
+   * Records consent granted to a recipient for the supplied scopes and optional expiry.
+   */
   grantConsent(grantedTo: string, scopes: string[], expiresAt?: string): this {
     this.#legacy.grantConsent(grantedTo, scopes, expiresAt);
     return this;
   }
 
+  /**
+   * Revokes a previously recorded consent entry.
+   */
   revokeConsent(consentId: string): this {
     this.#legacy.revokeConsent(consentId);
     return this;
   }
 
+  /**
+   * Returns consent entries that are currently active.
+   */
   getActiveConsents(): ConsentEntry[] {
     return this.#legacy.getActiveConsents();
   }
 
+  /**
+   * Builds the MajikEnvelope recipient descriptor for this identity.
+   */
   buildMajikRecipient() {
     return this.#legacy.buildMajikRecipient();
   }
 
+  /**
+   * Builds the legacy expected-signer descriptor for V1-compatible verification.
+   */
   buildExpectedSigner() {
     return this.#legacy.buildExpectedSigner();
   }
 
+  /**
+   * Returns the public-safe identity projection without decrypted private information.
+   */
   toPublicView(): MajikIDPublicView {
     return this.#legacy.toPublicView();
   }
 
+  /**
+   * Clears the username. For a V2 identity, pass the matching unlocked key so the change can be re-attested.
+   */
   clearUsername(): this;
+  /**
+   * Clears the username. For a V2 identity, pass the matching unlocked key so the change can be re-attested.
+   */
   clearUsername(key: MajikKey): Promise<this>;
+  /**
+   * Clears the username. For a V2 identity, pass the matching unlocked key so the change can be re-attested.
+   */
   clearUsername(key?: MajikKey): this | Promise<this> {
     if (this.#artifact) {
       if (!key) {
@@ -1293,6 +1523,12 @@ export class MajikUniversalIDV2 {
     return this;
   }
 
+  /**
+   * Updates the username and atomically replaces the V2 artifact after signing and verifying the new identity transcript.
+ * @param username - The new username, or `null` to clear it.
+ * @param key - The unlocked identity key required to sign the updated transcript.
+ * @returns This facade after the updated artifact has been verified.
+   */
   async updateUsername(username: string | null, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Username updates on V1 identities use the V1 API");
     const next = await this.#cloneLegacy(key);
@@ -1303,6 +1539,13 @@ export class MajikUniversalIDV2 {
     return this;
   }
 
+  /**
+   * Adds a registered public-key namespace and re-attests the updated V2 key registry.
+ * @param namespace - Registered Majik Key namespace to add or update.
+ * @param key - The unlocked identity key used to re-attest the registry.
+ * @param publicKey - Optional raw public-key bytes; omitted to use the key's registered value.
+ * @returns This facade after the replacement artifact has been verified.
+   */
   async addPublicKey(
     namespace: KeyId,
     key: MajikKey,
@@ -1317,6 +1560,13 @@ export class MajikUniversalIDV2 {
     return this;
   }
 
+  /**
+   * Replaces the public key for a registered namespace and re-attests the updated V2 key registry.
+ * @param namespace - Registered Majik Key namespace to add or update.
+ * @param key - The unlocked identity key used to re-attest the registry.
+ * @param publicKey - Optional raw public-key bytes; omitted to use the key's registered value.
+ * @returns This facade after the replacement artifact has been verified.
+   */
   async updatePublicKey(
     namespace: KeyId,
     key: MajikKey,
@@ -1331,6 +1581,12 @@ export class MajikUniversalIDV2 {
     return this;
   }
 
+  /**
+   * Removes an optional public-key namespace and re-attests the updated V2 key registry.
+ * @param namespace - Optional registered namespace to remove.
+ * @param key - The unlocked identity key used to re-attest the registry.
+ * @returns This facade after the replacement artifact has been verified.
+   */
   async removePublicKey(namespace: KeyId, key: MajikKey): Promise<this> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this.#cloneLegacy(key);
@@ -1341,6 +1597,13 @@ export class MajikUniversalIDV2 {
     return this;
   }
 
+  /**
+   * Rotates the identity to a replacement MajikKey and commits a newly verified V2 artifact.
+ * @param user - The account user associated with the replacement key.
+ * @param newKey - The unlocked replacement MajikKey.
+ * @param options - Rotation reason and optional outgoing key.
+ * @returns The newly created key-generation record and optional certificate.
+   */
   async rotateKey(
     user: MajikUser,
     newKey: MajikKey,
@@ -1358,6 +1621,13 @@ export class MajikUniversalIDV2 {
     return result;
   }
 
+  /**
+   * Rotates the identity using external signer callbacks while keeping replacement private-key material outside the JavaScript runtime.
+ * @param user - The account user associated with the replacement key.
+ * @param newKey - The replacement public-key bundle.
+ * @param options - Rotation metadata, legacy co-signing callback, and required V2 signer callback.
+ * @returns The new key-generation record and optional rotation certificate.
+   */
   async rotateKeyWithSigner(
     user: MajikUser,
     newKey: Omit<MajikKeyPublicBundle, "registered_at">,

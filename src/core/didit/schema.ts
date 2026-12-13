@@ -84,6 +84,7 @@ import type {
 // SHARED PRIMITIVES
 // ─────────────────────────────────────────────
 
+/** Unix timestamp expressed as seconds or milliseconds according to the upstream Didit field contract. */
 export type UnixTimestamp = number;
 
 /**
@@ -103,6 +104,7 @@ export type DiditSessionStatus =
   | "Kyc Expired" // Added: observed in webhook samples
   | "Resubmitted"; // Added: observed in webhook samples
 
+/** Normalized set of status values returned for individual Didit verification nodes. */
 export type DiditNodeStatus =
   | "Approved"
   | "Declined"
@@ -111,6 +113,7 @@ export type DiditNodeStatus =
   | "In Progress"
   | "Expired"; // Added: id_verification node can be "Expired" (Kyc Expired payload)
 
+/** Supported Didit webhook event types handled by the mapper. */
 export type DiditWebhookType = "status.updated" | "data.updated";
 
 /**
@@ -135,6 +138,7 @@ export interface DiditWarning {
 // STAGE 1: ID_VERIFICATION
 // ─────────────────────────────────────────────
 
+/** Address fields parsed from Didit's structured identity and document responses. */
 export interface DiditParsedAddress {
   id?: string;
   address_type?: string;
@@ -155,6 +159,7 @@ export interface DiditParsedAddress {
   raw_results?: Record<string, unknown>;
 }
 
+/** Image-quality metrics reported by Didit for a submitted document or capture. */
 export interface DiditImageQualityScore {
   focus_score: number;
   brightness_score: number;
@@ -164,6 +169,7 @@ export interface DiditImageQualityScore {
   overall_score: number;
 }
 
+/** Match outcomes and extracted values associated with an ID-verification check. */
 export interface DiditIDVerificationMatch {
   session_id: string;
   session_number: number;
@@ -310,11 +316,13 @@ export interface DiditRawFaceMatch {
 // STAGE 4: PHONE
 // ─────────────────────────────────────────────
 
+/** Carrier metadata returned by a Didit phone verification result. */
 export interface DiditPhoneCarrier {
   name: string;
   type: "mobile" | "landline" | "voip" | "unknown";
 }
 
+/** A carrier lifecycle event associated with a verified phone number. */
 export interface DiditPhoneLifecycleEvent {
   type: string;
   timestamp: ISODateTime;
@@ -378,16 +386,19 @@ export interface DiditGeoPoint {
   };
 }
 
+/** Geographic result associated with IP analysis. */
 export interface DiditIPGeoPoint extends DiditGeoPoint {
   distance_from_id_document?: { direction: string; distance: number };
   distance_from_poa_document?: { direction: string; distance: number };
 }
 
+/** Geographic result associated with document analysis. */
 export interface DiditDocumentGeoPoint extends DiditGeoPoint {
   distance_from_ip?: { direction: string; distance: number };
   distance_from_poa_document?: { direction: string; distance: number };
 }
 
+/** Geographic result associated with proof-of-address analysis. */
 export interface DiditPOAGeoPoint extends DiditGeoPoint {
   distance_from_id_document?: { direction: string; distance: number };
   distance_from_ip?: { direction: string; distance: number };
@@ -445,6 +456,7 @@ export interface DiditRawIPAnalysis {
 // SUPPLEMENTAL: AML SCREENING
 // ─────────────────────────────────────────────
 
+/** Normalized aggregate AML risk classification for a screening result. */
 export interface DiditAMLRiskView {
   crimes: {
     score: number;
@@ -467,6 +479,7 @@ export interface DiditAMLRiskView {
   custom_list?: Record<string, unknown>;
 }
 
+/** One matched AML screening record with source and match metadata. */
 export interface DiditAMLHit {
   id: string;
   url?: string | null;
@@ -674,6 +687,7 @@ export interface DiditResubmitInfo {
 // ROOT WEBHOOK PAYLOAD
 // ─────────────────────────────────────────────
 
+/** Didit event trigger names used to describe which verification action produced a webhook. */
 export type DiditWebhookTrigger =
   | "manual_review"
   | "manual_step_update"
@@ -746,6 +760,7 @@ export interface DiditWebhookPayload {
 // WEBHOOK HEADERS
 // ─────────────────────────────────────────────
 
+/** Request headers required to authenticate and interpret an incoming Didit webhook. */
 export interface DiditWebhookHeaders {
   "x-signature-v2"?: string; // Recommended — HMAC-SHA256 of body
   "x-signature-simple"?: string; // Fallback
@@ -757,6 +772,7 @@ export interface DiditWebhookHeaders {
 // MAPPER TYPES
 // ─────────────────────────────────────────────
 
+/** Context supplied to the Didit mapper when translating a webhook into domain state. */
 export interface DiditMapperContext {
   verification_id: string;
   majik_id: string;
@@ -764,6 +780,7 @@ export interface DiditMapperContext {
   existing?: DiditVerification;
 }
 
+/** Normalized result returned by the Didit mapper for applying verification state to an identity. */
 export interface DiditMapperResult {
   verification: DiditVerification;
 

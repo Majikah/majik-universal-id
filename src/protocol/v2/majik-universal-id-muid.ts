@@ -279,10 +279,12 @@ export class MajikUniversalIDMUIDV2 {
     return new Blob([buffer], { type: MUID_V2_MEDIA_TYPE });
   }
 
+  /** Returns the `.muid` extension used for V2 artifacts. */
   static get fileExtension(): typeof MUID_V2_FILE_EXTENSION {
     return MUID_V2_FILE_EXTENSION;
   }
 
+  /** Returns the IANA media type assigned to MUID artifacts. */
   static get mediaType(): typeof MUID_V2_MEDIA_TYPE {
     return MUID_V2_MEDIA_TYPE;
   }
