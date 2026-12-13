@@ -377,7 +377,7 @@ export function buildMUIDV2IdentityTranscript(
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
   const createdAt = requiredText(record.createdAt, "createdAt", 64);
   if (
-    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
     Number.isNaN(Date.parse(createdAt))
   ) {
     throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
@@ -486,7 +486,7 @@ export function muidV2DocumentToCBOR(
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
   const createdAt = requiredText(record.createdAt, "createdAt", 64);
   if (
-    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
     Number.isNaN(Date.parse(createdAt))
   ) {
     throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
@@ -569,7 +569,7 @@ export function muidV2DocumentFromCBOR(
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
   const createdAt = requiredText(record.createdAt, "createdAt", 64);
   if (
-    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(createdAt) ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
     Number.isNaN(Date.parse(createdAt))
   ) {
     throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
