@@ -19,12 +19,17 @@ import {
   MAX_MUID_V2_ID_CHARS,
   MAX_MUID_V2_KEY_ID_CHARS,
   MAX_MUID_V2_KEYS,
+  MAX_MUID_V2_PAYLOAD_BYTES,
   MAX_MUID_V2_PUBLIC_KEY_BYTES,
   MAX_MUID_V2_SIGNATURE_BYTES,
   MUID_V2_FINGERPRINT_BYTES,
   MUID_V2_PAYLOAD_VERSION,
   MUID_V2_X25519_PUBLIC_KEY_BYTES,
 } from "./constants.js";
+import {
+  MAX_MUID_CBOR_DEPTH,
+  MAX_MUID_CBOR_ITEMS,
+} from "../v1/muid/constants.js";
 import type {
   MajikUniversalIDMUIDV2CBOR,
   MajikUniversalIDMUIDV2JSON,
@@ -44,6 +49,127 @@ import type { MUIDPrivateInfoJSON } from "../v1/muid/types.js";
 const REGISTERED_KEY_IDS = new Set<string>(Object.values(KeyId));
 const UTF8 = new TextEncoder();
 const TRANSCRIPT_DOMAIN = UTF8.encode("majik-universal-id-identity-v2\0");
+
+/**
+ * Inspect untrusted JSON/CBOR-derived object graphs without invoking getters.
+ * V2 document APIs accept plain data only: dense standard arrays, plain maps,
+ * bounded strings/bytes, finite numbers and primitive values.
+ */
+function assertSafeInputGraph(input: unknown, path: string): void {
+  type Frame = { value: unknown; depth: number; exit?: boolean };
+  const stack: Frame[] = [{ value: input, depth: 0 }];
+  const active = new WeakSet<object>();
+  let nodes = 0;
+  let bytes = 0;
+
+  const addBytes = (length: number): void => {
+    bytes += length;
+    if (bytes > MAX_MUID_V2_PAYLOAD_BYTES) {
+      throw new TypeError(path + " exceeds the maximum supported input size");
+    }
+  };
+
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    const value = frame.value;
+    if (frame.exit) {
+      active.delete(value as object);
+      continue;
+    }
+
+    nodes++;
+    if (nodes > MAX_MUID_CBOR_ITEMS) {
+      throw new TypeError(path + " exceeds the maximum item count");
+    }
+    if (frame.depth > MAX_MUID_CBOR_DEPTH) {
+      throw new TypeError(path + " exceeds the maximum nesting depth");
+    }
+
+    if (value === null || typeof value === "boolean") {
+      addBytes(1);
+      continue;
+    }
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) {
+        throw new TypeError(path + " contains a non-finite number");
+      }
+      addBytes(8);
+      continue;
+    }
+    if (typeof value === "string") {
+      if (value.length > MAX_MUID_V2_PAYLOAD_BYTES) {
+        throw new TypeError(path + " exceeds the maximum supported input size");
+      }
+      addBytes(UTF8.encode(value).byteLength);
+      continue;
+    }
+    if (value instanceof Uint8Array) {
+      addBytes(value.byteLength);
+      continue;
+    }
+    if (value instanceof ArrayBuffer) {
+      addBytes(value.byteLength);
+      continue;
+    }
+    if (typeof value !== "object" || value === undefined) {
+      throw new TypeError(path + " contains an unsupported value");
+    }
+
+    const objectValue = value as object;
+    if (active.has(objectValue)) {
+      throw new TypeError(path + " contains a cyclic object reference");
+    }
+    active.add(objectValue);
+    stack.push({ value, depth: frame.depth, exit: true });
+
+    if (Array.isArray(value)) {
+      if (
+        Object.getPrototypeOf(value) !== Array.prototype ||
+        value.length > MAX_MUID_CBOR_ITEMS
+      ) {
+        throw new TypeError(path + " arrays must be bounded standard arrays");
+      }
+      const keys = Reflect.ownKeys(value);
+      if (
+        keys.some((key) => typeof key !== "string") ||
+        keys.length !== value.length + 1
+      ) {
+        throw new TypeError(path + " arrays must not contain symbols or extra properties");
+      }
+      for (let index = 0; index < value.length; index++) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) {
+          throw new TypeError(path + " arrays must be dense enumerable data properties");
+        }
+        stack.push({ value: descriptor.value, depth: frame.depth + 1 });
+      }
+      continue;
+    }
+
+    const prototype = Object.getPrototypeOf(objectValue);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(path + " maps must be plain objects");
+    }
+    const keys = Reflect.ownKeys(objectValue);
+    if (keys.some((key) => typeof key !== "string")) {
+      throw new TypeError(path + " maps must not contain symbol keys");
+    }
+    for (const key of keys as string[]) {
+      if (key === "__proto__" || key === "prototype") {
+        throw new TypeError(path + " maps contain a forbidden property name");
+      }
+      if (key.length > MAX_MUID_V2_PAYLOAD_BYTES) {
+        throw new TypeError(path + " contains an oversized property name");
+      }
+      addBytes(UTF8.encode(key).byteLength);
+      const descriptor = Object.getOwnPropertyDescriptor(objectValue, key);
+      if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) {
+        throw new TypeError(path + "." + key + " must be an enumerable data property");
+      }
+      stack.push({ value: descriptor.value, depth: frame.depth + 1 });
+    }
+  }
+}
 
 function asRecord(value: unknown, path: string): Record<string, unknown> {
   if (
@@ -111,6 +237,12 @@ function bytesFromBase64(
   expectedLength?: number,
 ): Uint8Array {
   if (
+    typeof value === "string" &&
+    value.length > Math.ceil((MAX_MUID_V2_PUBLIC_KEY_BYTES * 4) / 3) + 4
+  ) {
+    throw new TypeError(path + " exceeds the maximum encoded public-key size");
+  }
+  if (
     typeof value !== "string" ||
     value.length === 0 ||
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
@@ -135,6 +267,49 @@ function bytesFromBase64(
     throw new TypeError(path + " exceeds the maximum public-key size");
   }
   return output;
+}
+
+function requiredTimestamp(value: unknown, path: string): string {
+  const timestamp = requiredText(value, path, 64);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(timestamp);
+  if (!match) {
+    throw new TypeError(path + " must be a valid ISO 8601 timestamp");
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31, leapYear ? 29 : 28, 31, 30, 31, 30,
+    31, 31, 30, 31, 30, 31,
+  ];
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth[month - 1] ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    throw new TypeError(path + " must be a valid ISO 8601 timestamp");
+  }
+  if (match[9] !== undefined) {
+    const offsetHours = Number(match[10]);
+    const offsetMinutes = Number(match[11]);
+    if (offsetHours > 23 || offsetMinutes > 59) {
+      throw new TypeError(path + " must be a valid ISO 8601 timestamp");
+    }
+  }
+  if (Number.isNaN(Date.parse(timestamp))) {
+    throw new TypeError(path + " must be a valid ISO 8601 timestamp");
+  }
+  return timestamp;
 }
 
 function compareText(a: string, b: string): number {
@@ -206,6 +381,7 @@ function publicKeyEntryToCBOR(
 export function signingKeyV2ToCBOR(
   input: MUIDV2SigningKeyJSON,
 ): MUIDV2SigningKeyCBOR {
+  assertSafeInputGraph(input, "signingKey");
   const record = asRecord(input, "signingKey");
   assertOnlyKeys(record, "signingKey", [
     "version",
@@ -359,6 +535,7 @@ function appendPrivateInfoTranscript(
 export function buildMUIDV2IdentityTranscript(
   input: MUIDV2IdentityInput,
 ): Uint8Array {
+  assertSafeInputGraph(input, "MUID V2 identity input");
   const record = asRecord(input, "MUID V2 identity input");
   assertOnlyKeys(record, "MUID V2 identity input", [
     "id",
@@ -375,13 +552,7 @@ export function buildMUIDV2IdentityTranscript(
   const username = record.username === null
     ? null
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
-  const createdAt = requiredText(record.createdAt, "createdAt", 64);
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
-    Number.isNaN(Date.parse(createdAt))
-  ) {
-    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
-  }
+  const createdAt = requiredTimestamp(record.createdAt, "createdAt");
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
@@ -463,6 +634,7 @@ function validateSignature(
 export function muidV2DocumentToCBOR(
   input: MajikUniversalIDMUIDV2JSON,
 ): MajikUniversalIDMUIDV2CBOR {
+  assertSafeInputGraph(input, "MUID V2 payload");
   const record = asRecord(input, "MUID V2 payload");
   assertOnlyKeys(record, "MUID V2 payload", [
     "version",
@@ -484,13 +656,7 @@ export function muidV2DocumentToCBOR(
   const username = record.username === null
     ? null
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
-  const createdAt = requiredText(record.createdAt, "createdAt", 64);
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
-    Number.isNaN(Date.parse(createdAt))
-  ) {
-    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
-  }
+  const createdAt = requiredTimestamp(record.createdAt, "createdAt");
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
@@ -543,6 +709,7 @@ export function muidV2DocumentToCBOR(
 export function muidV2DocumentFromCBOR(
   input: unknown,
 ): MajikUniversalIDMUIDV2JSON {
+  assertSafeInputGraph(input, "MUID V2 payload");
   const record = asRecord(input, "MUID V2 payload");
   assertOnlyKeys(record, "MUID V2 payload", [
     "version",
@@ -567,13 +734,7 @@ export function muidV2DocumentFromCBOR(
   const username = record.username === null
     ? null
     : requiredText(record.username, "username", MAX_MUID_V2_ID_CHARS);
-  const createdAt = requiredText(record.createdAt, "createdAt", 64);
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
-    Number.isNaN(Date.parse(createdAt))
-  ) {
-    throw new TypeError("createdAt must be a valid ISO 8601 timestamp");
-  }
+  const createdAt = requiredTimestamp(record.createdAt, "createdAt");
   const result: MajikUniversalIDMUIDV2JSON = {
     version: MUID_V2_PAYLOAD_VERSION,
     id: requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS),
