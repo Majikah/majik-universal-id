@@ -47,6 +47,9 @@ import type {
   MajikUniversalIDJSON,
   MajikUniversalIDCompactJSON,
   MajikUniversalIDBundle,
+  DecryptPrivateResult,
+  SharePrivateOptions,
+  WebhookProcessResult,
 } from "../../core/types.js";
 import type {
   MajikIDSignature,
@@ -54,11 +57,19 @@ import type {
   KeyGenerationRecord,
   RotationReason,
   MajikIDPublicView,
+  ConsentEntry,
+  MajikIDSettings,
+  DiditStage,
 } from "../../core/schema.js";
 import type {
   MUIDSigningKeyJSON,
   MUIDPublicKey,
 } from "../v1/muid/types.js";
+import type {
+  DiditWebhookPayload,
+  DiditWebhookHeaders,
+  DiditMapperResult,
+} from "../../core/didit/schema.js";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -883,6 +894,93 @@ export class MajikUniversalIDV2 {
     return expectedSignerFromArtifact(this.#artifact);
   }
 
+  /** Access the historic domain adapter for migration-only operations. */
+  get legacyModel(): MajikUniversalIDV1 {
+    return this.#legacy;
+  }
+
+  getPassedVerifications(): DiditStage[] {
+    return this.#legacy.getPassedVerifications();
+  }
+
+  isVerificationPassed(stage: DiditStage): boolean {
+    return this.#legacy.isVerificationPassed(stage);
+  }
+
+  async decryptPrivate(key: MajikKey): Promise<DecryptPrivateResult> {
+    return this.#legacy.decryptPrivate(key);
+  }
+
+  async sharePrivate(options: SharePrivateOptions): Promise<string> {
+    return this.#legacy.sharePrivate(options);
+  }
+
+  processWebhook(
+    payload: DiditWebhookPayload,
+    headers: DiditWebhookHeaders,
+    secret: string,
+  ): Promise<WebhookProcessResult> {
+    return this.#legacy.processWebhook(payload, headers, secret);
+  }
+
+  applyDiditResult(result: DiditMapperResult): this {
+    this.#legacy.applyDiditResult(result);
+    return this;
+  }
+
+  revokeVerification(reason: string): this {
+    this.#legacy.revokeVerification(reason);
+    return this;
+  }
+
+  requireReverification(reason?: string): this {
+    this.#legacy.requireReverification(reason);
+    return this;
+  }
+
+  syncUserRef(user: MajikUser): this {
+    this.#legacy.syncUserRef(user);
+    return this;
+  }
+
+  updateDisplayName(displayName: string): this {
+    this.#legacy.updateDisplayName(displayName);
+    return this;
+  }
+
+  updateSettings(updates: Partial<MajikIDSettings>): this {
+    this.#legacy.updateSettings(updates);
+    return this;
+  }
+
+  grantConsent(grantedTo: string, scopes: string[], expiresAt?: string): this {
+    this.#legacy.grantConsent(grantedTo, scopes, expiresAt);
+    return this;
+  }
+
+  revokeConsent(consentId: string): this {
+    this.#legacy.revokeConsent(consentId);
+    return this;
+  }
+
+  getActiveConsents(): ConsentEntry[] {
+    return this.#legacy.getActiveConsents();
+  }
+
+  buildMajikRecipient() {
+    return this.#legacy.buildMajikRecipient();
+  }
+
+  buildExpectedSigner() {
+    return this.#legacy.buildExpectedSigner();
+  }
+
+  toPublicView(): MajikIDPublicView {
+    return this.#legacy.toPublicView();
+  }
+
+  clearUsername(): this;
+  clearUsername(key: MajikKey): Promise<this>;
   clearUsername(key?: MajikKey): this | Promise<this> {
     if (this.#artifact) {
       if (!key) {
@@ -966,7 +1064,6 @@ export class MajikUniversalIDV2 {
   ): Promise<{
     newGeneration: Omit<KeyGenerationRecord, "id" | "muid_id">;
     rotationCertificate?: import("@majikah/majik-signature").MajikSignatureJSON;
-    identity: MajikUniversalIDV2;
   }> {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this._cloneLegacy();
