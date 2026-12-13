@@ -1,15 +1,15 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { KeyId } from "@majikah/majik-key";
 import { describe, expect, it } from "vitest";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid.js";
 import {
-  MajikUniversalIDMUID,
   MUID_CONTAINER_VERSION,
   MUID_HEADER_LENGTH,
   MUID_MAGIC,
   MUID_MAGIC_LENGTH,
-  decodeMUIDCBOR,
-  type MajikUniversalIDMUIDCanonicalJSON,
-} from "../../../src/index.js";
+} from "../../../src/protocol/v1/muid/constants.js";
+import { decodeMUIDCBOR } from "../../../src/protocol/v1/muid/cbor.js";
+import type { MajikUniversalIDMUIDCanonicalJSON } from "../../../src/protocol/v1/muid/types.js";
 import { bytesToBase64 } from "../../../src/core/utils.js";
 
 function b64(length: number, fill: number): string {

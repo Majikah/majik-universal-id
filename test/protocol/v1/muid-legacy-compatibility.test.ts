@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import { KeyId, MajikKey } from "@majikah/majik-key";
 import { MajikSignature } from "@majikah/majik-signature";
 import { MajikUser } from "@thezelijah/majik-user";
-import {
-  MajikUniversalID,
-  MajikUniversalIDMUID,
-} from "../../../src/index.js";
+import { MajikUniversalID } from "../../../src/protocol/v1/majik-universal-id.js";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid.js";
 import { SignatureAlgorithm } from "../../../src/core/enums.js";
 import type { MajikUniversalIDJSON } from "../../../src/core/types.js";
 import { computeIDHash, objectToBase64 } from "../../../src/core/utils.js";

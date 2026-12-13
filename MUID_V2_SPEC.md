@@ -41,6 +41,10 @@ The root map contains:
 |---|---|---|
 | `version` | Yes | Integer `2` |
 | `id` | Yes | Non-empty bounded MUID identity identifier |
+| `userId` | Yes | MajikUser account identifier |
+| `accountId` | Yes | Majikah tenant/account scope |
+| `username` | Yes | Username string or CBOR null |
+| `createdAt` | Yes | Canonical ISO 8601 creation timestamp |
 | `signingKey` | Yes | V2 namespaced public-key registry |
 | `signature` | Yes | Majik Signature V2 record encoded as a CBOR byte string |
 | `privateInfo` | No | Encrypted MajikEnvelope v3 |
@@ -110,12 +114,17 @@ The transcript is the concatenation of:
 
 1. UTF-8 domain separator `majik-universal-id-identity-v2\0`;
 2. length-prefixed UTF-8 identity `id`;
-3. length-prefixed raw 32-byte signing-key fingerprint;
-4. unsigned uint32 `keysVersion`;
-5. unsigned uint32 number of key entries;
-6. each key entry, sorted by ordinal `id`, as length-prefixed UTF-8 `id`
-   followed by length-prefixed raw public-key bytes;
-7. private-info marker: `0x00` when absent or `0x01` when present.
+3. length-prefixed UTF-8 MajikUser identifier `userId`;
+4. length-prefixed UTF-8 tenant/account scope `accountId`;
+5. username marker: `0x00` for null, or `0x01` followed by a
+   length-prefixed UTF-8 username;
+6. length-prefixed UTF-8 canonical ISO 8601 `createdAt`;
+7. length-prefixed raw 32-byte signing-key fingerprint;
+8. unsigned uint32 `keysVersion`;
+9. unsigned uint32 number of key entries;
+10. each key entry, sorted by ordinal `id`, as length-prefixed UTF-8 `id`
+    followed by length-prefixed raw public-key bytes;
+11. private-info marker: `0x00` when absent or `0x01` when present.
 
 When private info is present, append:
 
@@ -163,14 +172,31 @@ inferred from byte lengths.
   fingerprint and relevant keys with an independently trusted identity
   source before treating the identity as trusted.
 
-## 8. Compatibility and migration boundary
+## 8. Domain integration and V1 compatibility
 
-The protocol V1 implementation remains frozen and continues to parse its
-existing identity versions, Signature V1 attestations, container V1 and
-payload V1. V2 is a separately addressed parser and writer.
+The package root now defaults to the V2 domain facade:
 
-This release implements the V2 artifact and transcript layer. The domain
-`MajikUniversalID` lifecycle, compact database projection, bundle
-reconstruction, and default creation path remain on V1 until a dedicated
-integration change implements and tests those paths. There is no automatic
-V1-to-V2 conversion in this revision.
+- `MajikUniversalID.create()` creates a V2-attested identity.
+- New content and file-signing calls use Majik Signature V2.
+- `toBundle()` emits bundle version 2, containing a compact database
+  projection and the complete V2 `.muid` artifact.
+- `fromJSON()` and `fromBundle()` verify the V2 artifact and cross-check its
+  identity claims against the compatibility projection before returning an
+  identity.
+- V2 mutations that change signed identity claims or the key registry create
+  and verify a replacement V2 attestation before committing the new state.
+
+The V2 full-JSON compatibility shape retains the legacy profile and
+verification metadata needed by existing integrations. Its
+`compatibility_signature_v1` field is explicitly a Signature V1 bridge; the
+V2 artifact in `muid_v2` is authoritative for the V2 key registry, encrypted
+private-info and identity attestation. The V2 JSON projection does not duplicate
+the full key set or encrypted envelope.
+
+The frozen V1 domain model, historical `identity_version: 1` and
+`identity_version: 2` records, Signature V1 attestations, container V1 and
+payload V1 remain available through `@majikah/majik-universal-id/v1` and the
+`MajikUniversalIDV1` / `MajikUniversalIDMUIDV1` exports. The root facade
+continues to load V1 full JSON and version-1 bundles without silently migrating
+or re-signing them.
+

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { KeyId, MajikKey } from "@majikah/majik-key";
 import { MajikUser } from "@thezelijah/majik-user";
-import {
-  MajikUniversalID,
-  MajikUniversalIDKeyError,
-  MajikUniversalIDMUID,
-} from "../../../src/index.js";
+import { MajikUniversalID } from "../../../src/protocol/v1/majik-universal-id.js";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid.js";
+import { MajikUniversalIDKeyError } from "../../../src/core/errors.js";
 import { bytesToBase64 } from "../../../src/core/utils.js";
 
 const TEST_PASSPHRASE = "muid-public-key-test-passphrase";

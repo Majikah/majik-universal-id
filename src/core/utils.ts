@@ -83,7 +83,7 @@ export const SCHEMA_VERSION = "1.3.0" as const;
 /**
  * Semantic version of the Majik Universal ID SDK.
  */
-export const MAJIK_UNIVERSAL_ID_VERSION = "1.0.0" as const;
+export const MAJIK_UNIVERSAL_ID_VERSION = "2.0.0" as const;
 
 /** Days a verified identity is locked from mutation after verification */
 export const VERIFICATION_LOCK_DAYS = 30;

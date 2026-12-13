@@ -210,6 +210,10 @@ export class MajikUniversalIDMUIDV2 {
   buildIdentityTranscript(): Uint8Array {
     const input: MUIDV2IdentityInput = {
       id: this.#document.id,
+      userId: this.#document.userId,
+      accountId: this.#document.accountId,
+      username: this.#document.username,
+      createdAt: this.#document.createdAt,
       signingKey: this.#document.signingKey,
       ...(this.#document.privateInfo !== undefined
         ? { privateInfo: this.#document.privateInfo }

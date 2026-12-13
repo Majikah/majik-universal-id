@@ -38,12 +38,24 @@ export interface MUIDV2SigningKeyJSON {
 }
 
 /**
+ * Immutable identity coordinates included in the V2 identity commitment.
+ * These bind the key registry to the actual account and tenant ownership.
+ */
+export interface MUIDV2IdentityClaims {
+  userId: string;
+  accountId: string;
+  username: string | null;
+  createdAt: string;
+}
+
+/**
  * MUID V2 document before CBOR conversion.
  *
  * The identity attestation is a complete Majik Signature V2 record. Its
- * contentHash commits to buildMUIDV2IdentityTranscript() output.
+ * contentHash commits to the claims, key registry, and encrypted private
+ * envelope through buildMUIDV2IdentityTranscript().
  */
-export interface MajikUniversalIDMUIDV2JSON {
+export interface MajikUniversalIDMUIDV2JSON extends MUIDV2IdentityClaims {
   version: 2;
   id: string;
   signingKey: MUIDV2SigningKeyJSON;
@@ -55,7 +67,7 @@ export interface MajikUniversalIDMUIDV2JSON {
 /** Unsigned fields included in the canonical identity transcript. */
 export type MUIDV2IdentityInput = Pick<
   MajikUniversalIDMUIDV2JSON,
-  "id" | "signingKey" | "privateInfo"
+  "id" | "userId" | "accountId" | "username" | "createdAt" | "signingKey" | "privateInfo"
 >;
 
 /** CBOR-native namespaced key entry. */
@@ -72,7 +84,7 @@ export interface MUIDV2SigningKeyCBOR {
 }
 
 /** Root CBOR payload; signature is an opaque, independently validated CBOR byte string. */
-export interface MajikUniversalIDMUIDV2CBOR {
+export interface MajikUniversalIDMUIDV2CBOR extends MUIDV2IdentityClaims {
   version: 2;
   id: string;
   signingKey: MUIDV2SigningKeyCBOR;

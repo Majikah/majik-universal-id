@@ -43,15 +43,24 @@ async function createV2Artifact(key: MajikKey) {
       publicKey: bytesToBase64(requiredPublicKey(key, id)),
     })),
   };
-  const id = "muid-test-v2";
-  const transcript = buildMUIDV2IdentityTranscript({ id, signingKey });
+  const identityClaims = {
+    id: "muid-test-v2",
+    userId: "user-test-v2",
+    accountId: "account-test-v2",
+    username: "muid-tester",
+    createdAt: "2026-12-13T08:00:00.000Z",
+  };
+  const transcript = buildMUIDV2IdentityTranscript({
+    ...identityClaims,
+    signingKey,
+  });
   const signature = await MajikSignature.v2.sign(transcript, key, {
     algorithms: [KeyId.ED25519],
     hashAlgorithm: HASH_ALGORITHM_ID.SHA3_512,
   });
   const artifact = MajikUniversalIDMUIDV2.fromDocument({
     version: 2,
-    id,
+    ...identityClaims,
     signingKey,
     signature: signature.toJSON(),
   });
@@ -85,7 +94,7 @@ describe("MUID protocol V2 binary artifact", () => {
     const key = await getTestKey();
     const { artifact } = await createV2Artifact(key);
     const tampered = artifact.toJSON();
-    tampered.id = "muid-substituted-id";
+    tampered.accountId = "muid-substituted-account";
 
     expect(() => MajikUniversalIDMUIDV2.fromDocument(tampered)).toThrow(
       /contentHash does not commit to the MUID V2 identity transcript/,
@@ -164,7 +173,14 @@ describe("MUID protocol V2 binary artifact", () => {
     };
 
     expect(
-      buildMUIDV2IdentityTranscript({ id: artifact.toJSON().id, signingKey: reversed }),
+      buildMUIDV2IdentityTranscript({
+        id: artifact.toJSON().id,
+        userId: artifact.toJSON().userId,
+        accountId: artifact.toJSON().accountId,
+        username: artifact.toJSON().username,
+        createdAt: artifact.toJSON().createdAt,
+        signingKey: reversed,
+      }),
     ).toEqual(artifact.buildIdentityTranscript());
   });
 
@@ -175,6 +191,10 @@ describe("MUID protocol V2 binary artifact", () => {
     expect(() =>
       buildMUIDV2IdentityTranscript({
         id: "muid-test-v2",
+        userId: "user-test-v2",
+        accountId: "account-test-v2",
+        username: "muid-tester",
+        createdAt: "2026-12-13T08:00:00.000Z",
         signingKey,
         privateInfo: { plaintext: "must never be persisted" } as never,
       }),

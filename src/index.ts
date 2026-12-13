@@ -1,8 +1,9 @@
 /**
- * Public entry point for the Majik Universal ID SDK.
+ * Public entry point for Majik Universal ID.
  *
- * The root API remains the 1.x compatibility surface. New protocol versions
- * are implemented and exported from their own versioned entry points.
+ * The root API uses MUID protocol V2 for new identities and operations.
+ * Historical protocol V1 is available explicitly from the /v1 entry point
+ * and through the V1 namespace.
  */
 export * from "./core/errors.js";
 export * from "./core/enums.js";
@@ -12,4 +13,21 @@ export type * from "./core/didit/schema.js";
 export type * from "./core/types.js";
 export * from "./core/utils.js";
 export { DiditWebhookMapperImpl, diditMapper } from "./core/didit/webhook.js";
-export * from "./protocol/v1/index.js";
+
+// Explicit legacy protocol access.
+export * as V1 from "./protocol/v1/index.js";
+export {
+  MajikUniversalID as MajikUniversalIDV1,
+  MajikUniversalIDMUID as MajikUniversalIDMUIDV1,
+} from "./protocol/v1/index.js";
+export type {
+  MUIDSigningKeyJSON,
+  MUIDPublicKey,
+  MUIDPublicKeyEntryJSON,
+  MUIDCompactSignatureJSON,
+  MUIDPrivateInfoJSON,
+} from "./protocol/v1/muid/types.js";
+
+// Latest protocol is the default root API.
+export * as V2 from "./protocol/v2/index.js";
+export * from "./protocol/v2/index.js";
