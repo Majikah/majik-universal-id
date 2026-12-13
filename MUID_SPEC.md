@@ -159,7 +159,10 @@ The encrypted ciphertext is bounded to 16 MiB.
 The envelope fingerprint MUST match the MUID registry fingerprint. Group
 recipient entries MUST be unique and are serialized in fingerprint order.
 Neither an envelope `plaintext` property nor decrypted in-memory profile
-data may be encoded.
+data may be encoded. The `private_info` field may be absent for a historical
+identity in the pending-reverification state, before private information is
+re-encrypted under the active key. The codec does not infer verification
+tier; the domain layer validates whether absence is allowed for the identity.
 
 ## 4. MUID V2 payload
 
@@ -343,6 +346,14 @@ interface MajikUniversalIDV2Bundle {
 }
 ~~~
 
+The V2 compact projection extends the legacy compact row: it retains
+`compact_version: 1` and the historical `identity_version`, and adds
+`protocol_version: 2` plus `compatibility_signature_v1`. This is intentional:
+`compact_version` describes the compact-row schema, `identity_version`
+describes the historical identity hash profile, `protocol_version` selects
+MUID V2 behavior, and the outer bundle `version: 2` identifies the V2 bundle
+shape. These values are not interchangeable.
+
 The compact projection contains queryable identity coordinates and profile,
 verification, settings, hash, and minimal key metadata. It deliberately omits
 the complete namespaced public-key registry and encrypted private envelope.
@@ -370,6 +381,8 @@ cryptographic verification are distinct operations.
 
 - `MajikUniversalIDMUID.from()` parses the current V2 artifact.
 - `MajikUniversalIDMUIDV1.from()` parses a legacy V1 artifact.
+- The V1 and V2 `from()` methods perform full structural decoding; their
+  `isMUID()` and `getVersion()` helpers are lightweight header inspection.
 - `verifyIdentityAttestation()` verifies the V2 Signature V2 record against
   the signer public keys embedded in that artifact.
 - `MajikUniversalID.fromJSON()` and `fromBundle()` reconstruct a domain
