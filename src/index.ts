@@ -1,10 +1,13 @@
 /**
  * Public entry point for Majik Universal ID.
  *
- * The root API uses MUID protocol V2 for new identities and operations.
- * Historical protocol V1 is available explicitly from the /v1 entry point
- * and through the V1 namespace.
+ * The stable root orchestrator defaults new operations to MUID V2 and
+ * reconstructs historical V1 records without silently migrating them.
+ * Explicit protocol implementations are available from the V1 and V2
+ * namespaces and package subpaths.
  */
+export { MajikUniversalID } from "./majik-universal-id.js";
+
 export * from "./core/errors.js";
 export * from "./core/enums.js";
 export type * from "./core/schema.js";
@@ -28,6 +31,34 @@ export type {
   MUIDPrivateInfoJSON,
 } from "./protocol/v1/muid/types.js";
 
-// Latest protocol is the default root API.
+// Latest protocol implementation. The unsuffixed root identity name is the
+// stable orchestrator above; the explicit V2 class remains available by name.
 export * as V2 from "./protocol/v2/index.js";
-export * from "./protocol/v2/index.js";
+export {
+  MajikUniversalIDV2,
+  MajikUniversalIDMUIDV2,
+  MajikUniversalIDMUIDV2 as MajikUniversalIDMUID,
+  buildMUIDV2IdentityTranscript,
+  MUID_V2_CONTAINER_VERSION,
+  MUID_V2_PAYLOAD_VERSION,
+  MUID_V2_KEY_SET_VERSION,
+  MUID_V2_HEADER_LENGTH,
+  MUID_V2_MEDIA_TYPE,
+  MUID_V2_FILE_EXTENSION,
+  MAX_MUID_V2_PAYLOAD_BYTES,
+  MAX_MUID_V2_FILE_BYTES,
+} from "./protocol/v2/index.js";
+export type {
+  CreateUniversalIDV2Options,
+  MajikUniversalIDV2JSON,
+  MajikUniversalIDV2CompactJSON,
+  MajikUniversalIDV2Bundle,
+  RotateKeyWithSignerV2Options,
+  MUIDV2FileLike,
+  MajikUniversalIDMUIDV2JSON,
+  MajikUniversalIDMUIDV2CBOR,
+  MUIDV2IdentityInput,
+  MUIDV2SigningKeyJSON,
+  MUIDV2PublicKeyEntryJSON,
+  MUIDV2PublicKey,
+} from "./protocol/v2/index.js";

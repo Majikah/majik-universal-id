@@ -14,21 +14,17 @@ are maintained in the exported declaration files and source JSDoc.
 | `@majikah/majik-universal-id/v1` | V1 compatibility domain and artifact APIs |
 | `@majikah/majik-universal-id/protocol/v1` | Equivalent explicit V1 protocol entry point |
 
-The root `MajikUniversalID` and `MajikUniversalIDMUID` names resolve to V2.
-The root aliases `MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` resolve
-to V1. The V1 and V2 namespaces expose the corresponding version-local
-exports.
+The root `MajikUniversalID` is a stable, static orchestrator. It defaults new operations to V2, exposes the concrete handlers at `MajikUniversalID.v1` and `MajikUniversalID.v2`, and loads V1 or V2 records without implicit protocol conversion. The root `MajikUniversalIDMUID` name remains the latest V2 artifact parser. Explicit root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`, `MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
 
 ## Domain identity
 
 ### `MajikUniversalID` / `MajikUniversalIDV2`
 
-The version-aware root facade creates V2 identities and can reconstruct
-historical V1 records without silently migrating them.
+The root orchestrator is static-only. Factory and deserialization calls return the version-aware identity instance backed by `MajikUniversalIDV2`; historical V1 state is retained inside that facade when a V1 record is loaded.
 
 | API | Use |
 |---|---|
-| `create(user, key, options)` | Create a new V2-attested identity |
+| `currentProtocolVersion` | The default protocol generation used by unsuffixed creation (currently 2) |\n| `v1`, `v2` | Direct access to the explicit V1 and V2 domain implementations |\n| `artifacts.v1`, `artifacts.v2` | Direct access to the matching V1 and V2 binary artifact parsers |\n| `create(user, key, options)` | Create a new V2-attested identity |
 | `fromJSON(value, options?)` | Reconstruct a full JSON identity; supports explicit migration options |
 | `fromBase64(value, options?)` | Reconstruct from Base64 full JSON |
 | `fromBundle(bundle, options?)` | Reconstruct from a compact projection plus binary artifact |
@@ -61,7 +57,7 @@ Signature V1 semantics, and existing V1 serialized formats.
 
 ### `MajikUniversalIDMUID` / `MajikUniversalIDMUIDV2`
 
-The current artifact API parses and serializes MUID V2 binary files.
+The root `MajikUniversalIDMUID` parser handles MUID V2. Use `MajikUniversalID.artifacts.v1` or the explicit V1 export for historical V1 artifacts.
 
 | API | Use |
 |---|---|

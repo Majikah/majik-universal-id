@@ -468,14 +468,18 @@ JSON, bundles, and binary artifacts are not modified by the migration API.
 
 | Import | Meaning |
 |---|---|
-| `@majikah/majik-universal-id` | V2-default domain and artifact APIs, plus root-level V1 compatibility aliases |
+| `@majikah/majik-universal-id` | Stable root orchestrator; unsuffixed creation defaults to V2 and loading dispatches V1/V2 without implicit migration |
 | `@majikah/majik-universal-id/v2` | Explicit V2 exports |
 | `@majikah/majik-universal-id/protocol/v2` | Explicit V2 protocol exports |
 | `@majikah/majik-universal-id/v1` | Explicit V1 compatibility exports |
 | `@majikah/majik-universal-id/protocol/v1` | Explicit V1 protocol exports |
 
-The root names `MajikUniversalID` and `MajikUniversalIDMUID` refer to the
-current V2 implementations. The explicit root aliases
-`MajikUniversalIDV1` and `MajikUniversalIDMUIDV1` refer to V1. The versioned
-entry points export the version-local class names without changing their
-protocol semantics.
+The root `MajikUniversalID` is a stable orchestrator with explicit
+`MajikUniversalID.v1` and `MajikUniversalID.v2` handlers. Unsuffixed creation
+uses V2; deserialization delegates to the version-aware V2 facade, which
+preserves historical V1 records unless migration is explicitly requested.
+The root `MajikUniversalIDMUID` name refers to the current V2 artifact parser.
+Root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`,
+`MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
+Versioned entry points export the concrete protocol classes without changing
+their wire semantics.

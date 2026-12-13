@@ -69,11 +69,11 @@ The package retains an explicit V1 compatibility API for historical identities, 
 
 ## Architecture at a glance
 
-MUID has two related but distinct layers:
+MUID exposes a stable root orchestrator and two version-owned protocol implementations:
 
 | Layer | Purpose | Main API |
 |---|---|---|
-| Domain identity | Identity lifecycle, integrity, attestation, private information, signing and verification | `MajikUniversalID` |
+| Root orchestrator | Version-aware identity factories, loading, and protocol-handler selection | `MajikUniversalID` |\n| Domain identity | Identity lifecycle, integrity, attestation, private information, signing and verification | `MajikUniversalID.v1`, `MajikUniversalID.v2` |
 | Binary artifact | Framing, CBOR encoding and structural parsing | `MajikUniversalIDMUID` |
 | Compact persistence | Queryable database projection | `toCompact()` |
 | Split persistence | Compact projection plus companion artifact | `toBundle()`, `fromBundle()` |
@@ -90,7 +90,7 @@ The implementation is organized by protocol generation:
 - `src/protocol/v2` contains the current domain facade, canonical identity
   transcript, version-2 key registry, Majik Signature V2 attestation adapter,
   and MUID container/payload V2.
-- The package root exports the V2 domain model as `MajikUniversalID`.
+- The package root exports a stable `MajikUniversalID` orchestrator, following the versioned-handler pattern used by Majik Signature.
   The explicit `@majikah/majik-universal-id/v2` and
   `@majikah/majik-universal-id/protocol/v2` entry points expose the same API.
 - Historical integrations can import `MajikUniversalIDV1` and
@@ -100,12 +100,11 @@ The implementation is organized by protocol generation:
   transcript construction, limits and migration rules are consolidated in
   [MUID_SPEC.md](./MUID_SPEC.md).
 - `src/core` contains shared domain, schema, validation, Didit, and utility
-  code that is not owned by a single wire protocol.
+  code that is not owned by a single wire protocol. Protocol wire types and
+  codecs live only under their versioned `src/protocol/v1` or
+  `src/protocol/v2` directory.
 
-The root facade is version-aware when loading identities: V2 is used for new
-creation and signing, while V1 records and version-1 persistence bundles remain
-on their original verification path. It does not silently migrate legacy
-records.
+The root orchestrator delegates new creation to V2 and delegates deserialization to the version-aware V2 facade. Historical V1 JSON and version-1 bundles remain on their original verification path unless callers explicitly request migration with the matching unlocked key. Direct legacy workflows remain available through `MajikUniversalID.v1`.
 
 ### Signature protocol compatibility
 
