@@ -79,15 +79,24 @@ The implementation is organized by protocol generation:
 - `src/protocol/v1` contains the current 1.x SDK implementation, including its
   historical identity v1/v2 record handling and the MUID container/payload v1
   codec.
-- `src/protocol/v2` is reserved for the next MUID protocol implementation.
-  It will be introduced independently and will not reinterpret legacy records.
+- `src/protocol/v2` contains the new V2 binary artifact codec, V2 key-set
+  schema, canonical identity transcript, and Majik Signature V2 attestation
+  adapter. It does not reinterpret legacy records.
+- The explicit `@majikah/majik-universal-id/v2` and
+  `@majikah/majik-universal-id/protocol/v2` entry points expose the V2
+  artifact API. The root entry point remains the V1 compatibility surface.
+- The V2 framing, payload, key registry, attestation and transcript are
+  specified in [MUID_V2_SPEC.md](./MUID_V2_SPEC.md).
+- The V2 artifact layer is implemented independently; the existing
+  `MajikUniversalID` lifecycle and default bundle/creation path remain V1
+  until a separate domain-integration change.
 - `src/core` contains shared domain, schema, validation, Didit, and utility
   code that is not owned by a single wire protocol.
 
 The package root remains the 1.x compatibility entry point. Consumers may also
 import the same stable V1 API explicitly from `@majikah/majik-universal-id/v1`.
-A V2 package entry point will only be published once its implementation and
-wire contract are complete.
+The V2 source entry point is versioned independently; it becomes available to
+installed-package consumers when this protocol release is published.
 
 ### Signature protocol compatibility
 

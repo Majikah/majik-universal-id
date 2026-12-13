@@ -1,0 +1,88 @@
+/**
+ * Logical and CBOR-native types for the MUID protocol V2 artifact.
+ *
+ * JSON uses canonical Base64 for public-key bytes. Majik Signature V2 owns
+ * its signature-record JSON and CBOR schemas; MUID embeds its CBOR bytes.
+ */
+import type { KeyId } from "@majikah/majik-key";
+import type {
+  MajikSignatureV2JSON,
+  ExpectedSignerV2,
+  VerificationResultV2,
+} from "@majikah/majik-signature";
+import type {
+  MUIDPrivateInfoJSON,
+  MUIDEnvelopeCBOR,
+} from "../v1/muid/types.js";
+
+export interface MUIDV2PublicKeyEntryJSON {
+  id: KeyId;
+  /** Canonical padded Base64-encoded raw public-key bytes. */
+  publicKey: string;
+}
+
+export interface MUIDV2PublicKey {
+  readonly id: KeyId;
+  readonly publicKey: Uint8Array;
+}
+
+/** V2 key-set schema. Its revision is independent from the schema version. */
+export interface MUIDV2SigningKeyJSON {
+  version: 2;
+  /** Base64-encoded SHA-256 fingerprint of the classic X25519 identity key. */
+  fingerprint: string;
+  /** Positive uint32 revision incremented by signed key-set changes. */
+  keysVersion: number;
+  /** Registered Majik Key public-key namespaces, including the signer keys. */
+  keys: MUIDV2PublicKeyEntryJSON[];
+}
+
+/**
+ * MUID V2 document before CBOR conversion.
+ *
+ * The identity attestation is a complete Majik Signature V2 record. Its
+ * contentHash commits to buildMUIDV2IdentityTranscript() output.
+ */
+export interface MajikUniversalIDMUIDV2JSON {
+  version: 2;
+  id: string;
+  signingKey: MUIDV2SigningKeyJSON;
+  signature: MajikSignatureV2JSON;
+  /** Optional encrypted MajikEnvelope v3; plaintext is forbidden. */
+  privateInfo?: MUIDPrivateInfoJSON;
+}
+
+/** Unsigned fields included in the canonical identity transcript. */
+export type MUIDV2IdentityInput = Pick<
+  MajikUniversalIDMUIDV2JSON,
+  "id" | "signingKey" | "privateInfo"
+>;
+
+/** CBOR-native namespaced key entry. */
+export interface MUIDV2PublicKeyEntryCBOR {
+  id: KeyId;
+  publicKey: Uint8Array;
+}
+
+export interface MUIDV2SigningKeyCBOR {
+  version: 2;
+  fingerprint: Uint8Array;
+  keysVersion: number;
+  keys: MUIDV2PublicKeyEntryCBOR[];
+}
+
+/** Root CBOR payload; signature is an opaque, independently validated CBOR byte string. */
+export interface MajikUniversalIDMUIDV2CBOR {
+  version: 2;
+  id: string;
+  signingKey: MUIDV2SigningKeyCBOR;
+  signature: Uint8Array;
+  privateInfo?: MUIDEnvelopeCBOR;
+}
+
+export type {
+  ExpectedSignerV2,
+  VerificationResultV2,
+  MajikSignatureV2JSON,
+  MUIDPrivateInfoJSON,
+};

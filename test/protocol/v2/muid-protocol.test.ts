@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest";
+import { KeyId, type MajikKey } from "@majikah/majik-key";
+import {
+  HASH_ALGORITHM_ID,
+  MajikSignature,
+} from "@majikah/majik-signature";
+import { getTestKey } from "../../helpers/crypto";
+import { MajikUniversalIDMUID } from "../../../src/protocol/v1/majik-universal-id-muid";
+import {
+  MajikUniversalIDMUIDV2,
+  buildMUIDV2IdentityTranscript,
+} from "../../../src/protocol/v2/index";
+import type {
+  MUIDV2SigningKeyJSON,
+} from "../../../src/protocol/v2/types";
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function requiredPublicKey(key: MajikKey, id: KeyId): Uint8Array {
+  const bytes = key.getPublicKey(id);
+  if (!(bytes instanceof Uint8Array)) {
+    throw new Error("Test key is missing public key: " + id);
+  }
+  return bytes;
+}
+
+async function createV2Artifact(key: MajikKey) {
+  const signingKey: MUIDV2SigningKeyJSON = {
+    version: 2,
+    fingerprint: key.fingerprint,
+    keysVersion: 1,
+    keys: [
+      KeyId.X25519,
+      KeyId.ED25519,
+      KeyId.ML_KEM_768,
+      KeyId.ML_DSA_87,
+    ].map((id) => ({
+      id,
+      publicKey: bytesToBase64(requiredPublicKey(key, id)),
+    })),
+  };
+  const id = "muid-test-v2";
+  const transcript = buildMUIDV2IdentityTranscript({ id, signingKey });
+  const signature = await MajikSignature.v2.sign(transcript, key, {
+    algorithms: [KeyId.ED25519],
+    hashAlgorithm: HASH_ALGORITHM_ID.SHA3_512,
+  });
+  const artifact = MajikUniversalIDMUIDV2.fromDocument({
+    version: 2,
+    id,
+    signingKey,
+    signature: signature.toJSON(),
+  });
+  return { artifact, signingKey, signature };
+}
+
+describe("MUID protocol V2 binary artifact", () => {
+  it("round-trips a V2 artifact with a non-default hash and signature algorithm", async () => {
+    const key = await getTestKey();
+    const { artifact, signature } = await createV2Artifact(key);
+
+    expect(signature.toJSON().payloadVersion).toBe(2);
+    expect(signature.toJSON().contentHash.alg).toBe(HASH_ALGORITHM_ID.SHA3_512);
+    expect(signature.algorithms).toEqual([KeyId.ED25519]);
+
+    const bytes = artifact.toBytes();
+    expect(bytes[4]).toBe(2);
+    expect(await MajikUniversalIDMUIDV2.getVersion(bytes)).toBe(2);
+
+    const restored = await MajikUniversalIDMUIDV2.from(bytes);
+    expect(restored.toJSON()).toEqual(artifact.toJSON());
+    expect(restored.getPublicKey(KeyId.X25519)).toEqual(
+      key.getPublicKey(KeyId.X25519),
+    );
+
+    const verification = await restored.verifyIdentityAttestation();
+    expect(verification.valid).toBe(true);
+  });
+
+  it("rejects an identity transcript change after signing", async () => {
+    const key = await getTestKey();
+    const { artifact } = await createV2Artifact(key);
+    const tampered = artifact.toJSON();
+    tampered.id = "muid-substituted-id";
+
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(tampered)).toThrow(
+      /contentHash does not commit to the MUID V2 identity transcript/,
+    );
+  });
+
+  it("rejects a signing-key fingerprint that does not match X25519", async () => {
+    const key = await getTestKey();
+    const { artifact } = await createV2Artifact(key);
+    const tampered = artifact.toJSON();
+    tampered.signingKey.keys.find((entry) => entry.id === KeyId.X25519)!.publicKey =
+      bytesToBase64(new Uint8Array(32).fill(7));
+
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(tampered)).toThrow(
+      /fingerprint must be SHA-256/,
+    );
+  });
+
+  it("rejects legacy Signature V1 payloads as MUID V2 attestations", async () => {
+    const key = await getTestKey();
+    const { artifact } = await createV2Artifact(key);
+    const tampered = artifact.toJSON();
+    tampered.signature = {
+      ...tampered.signature,
+      payloadVersion: 1,
+    };
+
+    expect(() => MajikUniversalIDMUIDV2.fromDocument(tampered)).toThrow(
+      /payloadVersion 2/,
+    );
+  });
+
+  it("rejects a V2 container when parsed by the frozen V1 reader", async () => {
+    const key = await getTestKey();
+    const { artifact } = await createV2Artifact(key);
+
+    await expect(MajikUniversalIDMUID.from(artifact.toBytes())).rejects.toThrow(
+      /Unsupported MUID container version: 2/,
+    );
+  });
+
+  it("rejects malformed V2 container headers and trailing bytes", async () => {
+    const key = await getTestKey();
+    const { artifact } = await createV2Artifact(key);
+    const valid = artifact.toBytes();
+
+    const wrongVersion = Uint8Array.from(valid);
+    wrongVersion[4] = 1;
+    await expect(MajikUniversalIDMUIDV2.from(wrongVersion)).rejects.toThrow(
+      /Unsupported MUID container version: 1/,
+    );
+
+    const reservedFlags = Uint8Array.from(valid);
+    reservedFlags[5] = 1;
+    await expect(MajikUniversalIDMUIDV2.from(reservedFlags)).rejects.toThrow(
+      /reserved header byte must be zero/,
+    );
+
+    const trailing = new Uint8Array(valid.byteLength + 1);
+    trailing.set(valid);
+    await expect(MajikUniversalIDMUIDV2.from(trailing)).rejects.toThrow(
+      /payload length mismatch/,
+    );
+
+    await expect(
+      MajikUniversalIDMUIDV2.from(valid.subarray(0, valid.byteLength - 1)),
+    ).rejects.toThrow(/payload length mismatch/);
+  });
+
+  it("uses a domain-separated transcript independent of key-entry order", async () => {
+    const key = await getTestKey();
+    const { artifact, signingKey } = await createV2Artifact(key);
+    const reversed: MUIDV2SigningKeyJSON = {
+      ...signingKey,
+      keys: [...signingKey.keys].reverse(),
+    };
+
+    expect(
+      buildMUIDV2IdentityTranscript({ id: artifact.toJSON().id, signingKey: reversed }),
+    ).toEqual(artifact.buildIdentityTranscript());
+  });
+
+  it("rejects plaintext private information before attempting envelope parsing", async () => {
+    const key = await getTestKey();
+    const { signingKey } = await createV2Artifact(key);
+
+    expect(() =>
+      buildMUIDV2IdentityTranscript({
+        id: "muid-test-v2",
+        signingKey,
+        privateInfo: { plaintext: "must never be persisted" } as never,
+      }),
+    ).toThrow(/must not contain plaintext/);
+  });
+});

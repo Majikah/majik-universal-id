@@ -1,0 +1,542 @@
+/**
+ * Strict JSON/CBOR adapters and canonical identity transcript for MUID V2.
+ *
+ * The V2 identity attestation is a complete Majik Signature V2 record. Its
+ * contentHash must equal the selected MajikHash digest of the canonical
+ * transcript assembled here. The signature's embedded key subset must match
+ * the MUID public-key registry.
+ *
+ * The encrypted private-info subdocument remains MajikEnvelope v3 in this
+ * protocol revision. Its separately versioned codec is reused unchanged.
+ */
+import { KeyId } from "@majikah/majik-key";
+import {
+  MajikHash,
+  MajikSignatureRecordV2,
+} from "@majikah/majik-signature";
+import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  MAX_MUID_V2_ID_CHARS,
+  MAX_MUID_V2_KEY_ID_CHARS,
+  MAX_MUID_V2_KEYS,
+  MAX_MUID_V2_PUBLIC_KEY_BYTES,
+  MAX_MUID_V2_SIGNATURE_BYTES,
+  MUID_V2_FINGERPRINT_BYTES,
+  MUID_V2_PAYLOAD_VERSION,
+  MUID_V2_X25519_PUBLIC_KEY_BYTES,
+} from "./constants.js";
+import type {
+  MajikUniversalIDMUIDV2CBOR,
+  MajikUniversalIDMUIDV2JSON,
+  MUIDV2IdentityInput,
+  MUIDV2PublicKeyEntryCBOR,
+  MUIDV2PublicKeyEntryJSON,
+  MUIDV2SigningKeyCBOR,
+  MUIDV2SigningKeyJSON,
+} from "./types.js";
+import {
+  envelopeFromCBOR,
+  envelopeToCBOR,
+} from "../v1/muid/cbor-wire.js";
+import { decodeMUIDCBOR, encodeMUIDCBOR } from "../v1/muid/cbor.js";
+import type { MUIDPrivateInfoJSON } from "../v1/muid/types.js";
+
+const REGISTERED_KEY_IDS = new Set<string>(Object.values(KeyId));
+const UTF8 = new TextEncoder();
+const TRANSCRIPT_DOMAIN = UTF8.encode("majik-universal-id-identity-v2\0");
+
+function asRecord(value: unknown, path: string): Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value instanceof Uint8Array ||
+    value instanceof ArrayBuffer
+  ) {
+    throw new TypeError(path + " must be a plain object");
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(path + " must be a plain object");
+  }
+  const keys = Reflect.ownKeys(value);
+  if (keys.some((key) => typeof key !== "string")) {
+    throw new TypeError(path + " must not contain symbol keys");
+  }
+  for (const key of keys as string[]) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) {
+      throw new TypeError(path + "." + key + " must be an enumerable data property");
+    }
+  }
+  return value as Record<string, unknown>;
+}
+
+function assertOnlyKeys(
+  record: Record<string, unknown>,
+  path: string,
+  allowed: readonly string[],
+): void {
+  const permitted = new Set(allowed);
+  for (const key of Object.keys(record)) {
+    if (!permitted.has(key)) {
+      throw new TypeError(path + " contains unsupported field: " + key);
+    }
+  }
+}
+
+function requiredText(value: unknown, path: string, maxLength: number): string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > maxLength ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    throw new TypeError(path + " must be a non-empty bounded string without control characters");
+  }
+  return value;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function bytesFromBase64(
+  value: unknown,
+  path: string,
+  expectedLength?: number,
+): Uint8Array {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
+    throw new TypeError(path + " must be canonical padded Base64");
+  }
+  let binary: string;
+  try {
+    binary = atob(value);
+  } catch (error) {
+    throw new TypeError(path + " is not valid Base64", { cause: error });
+  }
+  const output = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) output[i] = binary.charCodeAt(i);
+  if (bytesToBase64(output) !== value) {
+    throw new TypeError(path + " must be canonical padded Base64");
+  }
+  if (expectedLength !== undefined && output.byteLength !== expectedLength) {
+    throw new TypeError(path + " must contain exactly " + expectedLength + " bytes");
+  }
+  if (output.byteLength > MAX_MUID_V2_PUBLIC_KEY_BYTES) {
+    throw new TypeError(path + " exceeds the maximum public-key size");
+  }
+  return output;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  const length = Math.min(a.byteLength, b.byteLength);
+  for (let i = 0; i < length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.byteLength - b.byteLength;
+}
+
+function appendLengthPrefixed(target: Uint8Array[], value: Uint8Array): void {
+  if (value.byteLength > 0xffffffff) {
+    throw new TypeError("MUID V2 transcript field exceeds the uint32 length limit");
+  }
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, value.byteLength, false);
+  target.push(length, value);
+}
+
+function appendUint32(target: Uint8Array[], value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new TypeError("MUID V2 transcript integer must be an unsigned uint32");
+  }
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, value, false);
+  target.push(bytes);
+}
+
+function concatenate(chunks: readonly Uint8Array[]): Uint8Array {
+  const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const output = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function requiredKeyId(value: unknown, path: string): import("@majikah/majik-key").KeyId {
+  const id = requiredText(value, path, MAX_MUID_V2_KEY_ID_CHARS);
+  if (!REGISTERED_KEY_IDS.has(id)) {
+    throw new TypeError(path + " must be a registered Majik Key KeyId");
+  }
+  return id as import("@majikah/majik-key").KeyId;
+}
+
+function publicKeyEntryToCBOR(
+  input: MUIDV2PublicKeyEntryJSON,
+  index: number,
+): MUIDV2PublicKeyEntryCBOR {
+  const entry = asRecord(input, "signingKey.keys[" + index + "]");
+  assertOnlyKeys(entry, "signingKey.keys[" + index + "]", ["id", "publicKey"]);
+  const id = requiredKeyId(entry.id, "signingKey.keys[" + index + "].id");
+  const publicKey = bytesFromBase64(
+    entry.publicKey,
+    "signingKey.keys[" + index + "].publicKey",
+  );
+  if (publicKey.byteLength === 0) {
+    throw new TypeError("signingKey.keys[" + index + "].publicKey must not be empty");
+  }
+  return { id, publicKey };
+}
+
+export function signingKeyV2ToCBOR(
+  input: MUIDV2SigningKeyJSON,
+): MUIDV2SigningKeyCBOR {
+  const record = asRecord(input, "signingKey");
+  assertOnlyKeys(record, "signingKey", [
+    "version",
+    "fingerprint",
+    "keysVersion",
+    "keys",
+  ]);
+  if (record.version !== 2) {
+    throw new TypeError("signingKey.version must be 2");
+  }
+  const fingerprint = bytesFromBase64(
+    record.fingerprint,
+    "signingKey.fingerprint",
+    MUID_V2_FINGERPRINT_BYTES,
+  );
+  if (
+    typeof record.keysVersion !== "number" ||
+    !Number.isSafeInteger(record.keysVersion) ||
+    record.keysVersion < 1 ||
+    record.keysVersion > 0xffffffff
+  ) {
+    throw new TypeError("signingKey.keysVersion must be a positive uint32");
+  }
+  if (
+    !Array.isArray(record.keys) ||
+    record.keys.length < 2 ||
+    record.keys.length > MAX_MUID_V2_KEYS
+  ) {
+    throw new TypeError(
+      "signingKey.keys must contain between 2 and " + MAX_MUID_V2_KEYS + " entries",
+    );
+  }
+
+  const keys = record.keys.map((entry, index) =>
+    publicKeyEntryToCBOR(entry as MUIDV2PublicKeyEntryJSON, index),
+  );
+  keys.sort((a, b) => compareText(a.id, b.id));
+  for (let i = 1; i < keys.length; i++) {
+    if (keys[i - 1].id === keys[i].id) {
+      throw new TypeError("signingKey.keys contains duplicate identifier: " + keys[i].id);
+    }
+  }
+
+  const x25519 = keys.find((entry) => entry.id === KeyId.X25519);
+  if (!x25519 || x25519.publicKey.byteLength !== MUID_V2_X25519_PUBLIC_KEY_BYTES) {
+    throw new TypeError("signingKey.keys must include a 32-byte classic:x25519 key");
+  }
+  if (compareBytes(sha256(x25519.publicKey), fingerprint) !== 0) {
+    throw new TypeError("signingKey.fingerprint must be SHA-256(classic:x25519 public key)");
+  }
+
+  return {
+    version: 2,
+    fingerprint,
+    keysVersion: record.keysVersion,
+    keys,
+  };
+}
+
+export function signingKeyV2FromCBOR(input: unknown): MUIDV2SigningKeyJSON {
+  const record = asRecord(input, "signingKey");
+  assertOnlyKeys(record, "signingKey", [
+    "version",
+    "fingerprint",
+    "keysVersion",
+    "keys",
+  ]);
+  if (
+    record.version !== 2 ||
+    !Array.isArray(record.keys) ||
+    !(record.fingerprint instanceof Uint8Array)
+  ) {
+    throw new TypeError("CBOR signingKey must use schema version 2 and contain byte-string keys");
+  }
+  const keys = record.keys.map((entryValue, index) => {
+    const entry = asRecord(entryValue, "signingKey.keys[" + index + "]");
+    assertOnlyKeys(entry, "signingKey.keys[" + index + "]", ["id", "publicKey"]);
+    if (!(entry.publicKey instanceof Uint8Array)) {
+      throw new TypeError("signingKey.keys[" + index + "].publicKey must be a CBOR byte string");
+    }
+    return {
+      id: requiredKeyId(entry.id, "signingKey.keys[" + index + "].id"),
+      publicKey: bytesToBase64(entry.publicKey),
+    };
+  });
+  const result: MUIDV2SigningKeyJSON = {
+    version: 2,
+    fingerprint: bytesToBase64(record.fingerprint),
+    keysVersion: record.keysVersion as number,
+    keys,
+  };
+  signingKeyV2ToCBOR(result);
+  return {
+    ...result,
+    keys: [...result.keys].sort((a, b) => compareText(a.id, b.id)),
+  };
+}
+
+function validatePrivateInfo(
+  input: MUIDPrivateInfoJSON | undefined,
+  fingerprint: string,
+): ReturnType<typeof envelopeToCBOR> | undefined {
+  if (input === undefined) return undefined;
+  const record = asRecord(input, "privateInfo");
+  if (Object.prototype.hasOwnProperty.call(record, "plaintext")) {
+    throw new TypeError("privateInfo must not contain plaintext");
+  }
+  const envelope = envelopeToCBOR(input);
+  if (input.fingerprint !== fingerprint) {
+    throw new TypeError("privateInfo.fingerprint must match signingKey.fingerprint");
+  }
+  return envelope;
+}
+
+function appendPrivateInfoTranscript(
+  chunks: Uint8Array[],
+  input: ReturnType<typeof envelopeToCBOR> | undefined,
+): void {
+  if (!input) {
+    chunks.push(new Uint8Array([0]));
+    return;
+  }
+  chunks.push(new Uint8Array([1]));
+  appendUint32(chunks, input.version);
+  appendLengthPrefixed(chunks, input.fingerprint);
+  appendLengthPrefixed(chunks, input.payload.iv);
+  appendLengthPrefixed(chunks, input.payload.ciphertext);
+
+  if ("mlKemCipherText" in input.payload) {
+    chunks.push(new Uint8Array([1]));
+    appendLengthPrefixed(chunks, input.payload.mlKemCipherText);
+    return;
+  }
+
+  chunks.push(new Uint8Array([2]));
+  const entries = [...input.payload.keys].sort((a, b) =>
+    compareBytes(a.fingerprint, b.fingerprint),
+  );
+  appendUint32(chunks, entries.length);
+  for (const entry of entries) {
+    appendLengthPrefixed(chunks, entry.fingerprint);
+    appendLengthPrefixed(chunks, entry.mlKemCipherText);
+    appendLengthPrefixed(chunks, entry.encryptedAesKey);
+  }
+}
+
+/**
+ * Build the stable, domain-separated identity transcript signed by a MUID V2
+ * identity attestation. It is independent of JSON and CBOR map ordering.
+ */
+export function buildMUIDV2IdentityTranscript(
+  input: MUIDV2IdentityInput,
+): Uint8Array {
+  const record = asRecord(input, "MUID V2 identity input");
+  assertOnlyKeys(record, "MUID V2 identity input", [
+    "id",
+    "signingKey",
+    "privateInfo",
+  ]);
+  const id = requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS);
+  const signingKey = signingKeyV2ToCBOR(
+    record.signingKey as MUIDV2SigningKeyJSON,
+  );
+  const fingerprint = bytesToBase64(signingKey.fingerprint);
+  const privateInfo = validatePrivateInfo(
+    record.privateInfo as MUIDPrivateInfoJSON | undefined,
+    fingerprint,
+  );
+
+  const chunks: Uint8Array[] = [TRANSCRIPT_DOMAIN];
+  appendLengthPrefixed(chunks, UTF8.encode(id));
+  appendLengthPrefixed(chunks, signingKey.fingerprint);
+  appendUint32(chunks, signingKey.keysVersion);
+  appendUint32(chunks, signingKey.keys.length);
+  for (const entry of signingKey.keys) {
+    appendLengthPrefixed(chunks, UTF8.encode(entry.id));
+    appendLengthPrefixed(chunks, entry.publicKey);
+  }
+  appendPrivateInfoTranscript(chunks, privateInfo);
+  return concatenate(chunks);
+}
+
+function validateSignature(
+  input: unknown,
+  signingKey: MUIDV2SigningKeyCBOR,
+  transcript: Uint8Array,
+): MajikSignatureRecordV2 {
+  // Enforce the MUID protocol boundary before the dependency parses any
+  // migrated V1 signature shape. V2 artifacts never accept V1 payloads.
+  const signatureInput = asRecord(input, "signature");
+  if (signatureInput.version !== 2 || signatureInput.payloadVersion !== 2) {
+    throw new TypeError(
+      "MUID V2 requires a Majik Signature V2 payloadVersion 2 record",
+    );
+  }
+  const signature = MajikSignatureRecordV2.fromJSON(input);
+  const json = signature.toJSON();
+  if (json.payloadVersion !== 2) {
+    throw new TypeError("MUID V2 requires a Majik Signature V2 payloadVersion 2 record");
+  }
+  if (json.signerId !== bytesToBase64(signingKey.fingerprint)) {
+    throw new TypeError("signature.signerId must match signingKey.fingerprint");
+  }
+
+  const registered = new Map(signingKey.keys.map((entry) => [
+    entry.id,
+    bytesToBase64(entry.publicKey),
+  ]));
+  for (const entry of json.keys) {
+    if (registered.get(entry.id) !== entry.publicKey) {
+      throw new TypeError(
+        "signature.keys public key does not match signingKey entry: " + entry.id,
+      );
+    }
+  }
+  for (const entry of json.signatures) {
+    if (!json.keys.some((key) => key.id === entry.alg)) {
+      throw new TypeError("signature algorithm has no matching public key: " + entry.alg);
+    }
+  }
+
+  const declaredHash = MajikHash.fromJSON(json.contentHash);
+  const actualHash = MajikHash.digest(transcript, declaredHash.alg);
+  if (!declaredHash.equals(actualHash)) {
+    throw new TypeError("signature.contentHash does not commit to the MUID V2 identity transcript");
+  }
+  return signature;
+}
+
+export function muidV2DocumentToCBOR(
+  input: MajikUniversalIDMUIDV2JSON,
+): MajikUniversalIDMUIDV2CBOR {
+  const record = asRecord(input, "MUID V2 payload");
+  assertOnlyKeys(record, "MUID V2 payload", [
+    "version",
+    "id",
+    "signingKey",
+    "signature",
+    "privateInfo",
+  ]);
+  if (record.version !== MUID_V2_PAYLOAD_VERSION) {
+    throw new TypeError("MUID V2 payload version must be 2");
+  }
+  const id = requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS);
+  const signingKey = signingKeyV2ToCBOR(
+    record.signingKey as MUIDV2SigningKeyJSON,
+  );
+  const fingerprint = bytesToBase64(signingKey.fingerprint);
+  const privateInfo = validatePrivateInfo(
+    record.privateInfo as MUIDPrivateInfoJSON | undefined,
+    fingerprint,
+  );
+  const transcript = buildMUIDV2IdentityTranscript({
+    id,
+    signingKey: {
+      version: 2,
+      fingerprint,
+      keysVersion: signingKey.keysVersion,
+      keys: signingKey.keys.map((entry) => ({
+        id: entry.id,
+        publicKey: bytesToBase64(entry.publicKey),
+      })),
+    },
+    ...(record.privateInfo !== undefined
+      ? { privateInfo: record.privateInfo as MUIDPrivateInfoJSON }
+      : {}),
+  });
+  const signature = validateSignature(record.signature, signingKey, transcript);
+  const signatureBytes = signature.toCBOR();
+  if (
+    signatureBytes.byteLength === 0 ||
+    signatureBytes.byteLength > MAX_MUID_V2_SIGNATURE_BYTES
+  ) {
+    throw new TypeError("MUID V2 signature record exceeds the maximum supported size");
+  }
+
+  return {
+    version: MUID_V2_PAYLOAD_VERSION,
+    id,
+    signingKey,
+    signature: signatureBytes,
+    ...(privateInfo !== undefined ? { privateInfo } : {}),
+  };
+}
+
+export function muidV2DocumentFromCBOR(
+  input: unknown,
+): MajikUniversalIDMUIDV2JSON {
+  const record = asRecord(input, "MUID V2 payload");
+  assertOnlyKeys(record, "MUID V2 payload", [
+    "version",
+    "id",
+    "signingKey",
+    "signature",
+    "privateInfo",
+  ]);
+  if (
+    record.version !== MUID_V2_PAYLOAD_VERSION ||
+    !(record.signature instanceof Uint8Array) ||
+    record.signature.byteLength === 0 ||
+    record.signature.byteLength > MAX_MUID_V2_SIGNATURE_BYTES
+  ) {
+    throw new TypeError("MUID V2 payload version or embedded signature is invalid");
+  }
+  const signature = MajikSignatureRecordV2.fromCBOR(record.signature);
+  const result: MajikUniversalIDMUIDV2JSON = {
+    version: MUID_V2_PAYLOAD_VERSION,
+    id: requiredText(record.id, "id", MAX_MUID_V2_ID_CHARS),
+    signingKey: signingKeyV2FromCBOR(record.signingKey),
+    signature: signature.toJSON(),
+    ...(record.privateInfo !== undefined
+      ? { privateInfo: envelopeFromCBOR(record.privateInfo) }
+      : {}),
+  };
+
+  // Re-run writer validation for cross-field relationships and transcript binding.
+  muidV2DocumentToCBOR(result);
+  return result;
+}
+
+/** Encode one validated V2 payload as a bounded CBOR data item. */
+export function encodeMUIDV2CBOR(
+  input: MajikUniversalIDMUIDV2JSON,
+): Uint8Array {
+  const encoded = encodeMUIDCBOR(muidV2DocumentToCBOR(input));
+  return Uint8Array.from(encoded);
+}
+
+/** Decode and validate one complete V2 payload data item. */
+export function decodeMUIDV2CBOR(
+  input: Uint8Array,
+): MajikUniversalIDMUIDV2JSON {
+  return muidV2DocumentFromCBOR(decodeMUIDCBOR(input));
+}
