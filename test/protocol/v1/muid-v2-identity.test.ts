@@ -30,6 +30,22 @@ function makeUser(): MajikUser {
   return user;
 }
 
+function flipLastEnvelopeByte(encoded: string): string {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  bytes[bytes.length - 1] ^= 0x01;
+  let output = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    output += String.fromCharCode(
+      ...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)),
+    );
+  }
+  return btoa(output);
+}
+
 describe("MUID v2 core identity cryptography", () => {
   let key: MajikKey;
   let user: MajikUser;
@@ -91,14 +107,13 @@ describe("MUID v2 core identity cryptography", () => {
   it("detects an encrypted private-envelope substitution", async () => {
     const json = identity.toJSON();
     const envelope = json.metadata.private.envelope!;
-    const ciphertext = envelope.payload.ciphertext;
+    expect("format" in envelope && envelope.format).toBe("mjkmsg-v1");
+    if (!("format" in envelope) || envelope.format !== "mjkmsg-v1") {
+      throw new Error("New MUID V2 private info must use MJKMSG V1");
+    }
     json.metadata.private.envelope = {
       ...envelope,
-      payload: {
-        ...envelope.payload,
-        ciphertext:
-          (ciphertext[0] === "A" ? "B" : "A") + ciphertext.slice(1),
-      } as typeof envelope.payload,
+      bytes: flipLastEnvelopeByte(envelope.bytes),
     };
 
     await expect(MajikUniversalID.fromJSON(json)).rejects.toThrow(
@@ -118,7 +133,7 @@ describe("MUID v2 core identity cryptography", () => {
     json.signing_key.ml_kem_public_key = keyEntry.publicKey;
 
     await expect(MajikUniversalID.fromJSON(json)).rejects.toThrow(
-      /Integrity hash mismatch/,
+      /malformed or exceeds supported limits|Integrity hash mismatch/,
     );
   });
 
@@ -161,15 +176,13 @@ describe("MUID v2 core identity cryptography", () => {
 
   it("binds the private-info digest to the exact encrypted envelope", () => {
     const envelope = identity.toJSON().metadata.private.envelope!;
+    if (!("format" in envelope) || envelope.format !== "mjkmsg-v1") {
+      throw new Error("New MUID V2 private info must use MJKMSG V1");
+    }
     const original = computeMUIDPrivateInfoHash(envelope);
     const changed = computeMUIDPrivateInfoHash({
       ...envelope,
-      payload: {
-        ...envelope.payload,
-        ciphertext:
-          (envelope.payload.ciphertext[0] === "A" ? "B" : "A") +
-          envelope.payload.ciphertext.slice(1),
-      } as typeof envelope.payload,
+      bytes: flipLastEnvelopeByte(envelope.bytes),
     });
 
     expect(original).not.toBe(changed);

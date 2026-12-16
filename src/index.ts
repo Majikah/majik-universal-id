@@ -29,6 +29,10 @@ export type {
   MUIDPublicKeyEntryJSON,
   MUIDCompactSignatureJSON,
   MUIDPrivateInfoJSON,
+  MUIDPrivateInfoEnvelopeJSON,
+  MJKMSGV1PrivateInfoJSON,
+  MJKMSGV1PrivateInfoCBOR,
+  MUIDPrivateInfoCBOR,
 } from "./protocol/v1/muid/types.js";
 
 // Latest protocol implementation. The unsuffixed root identity name is the
@@ -50,6 +54,7 @@ export {
 } from "./protocol/v2/index.js";
 export type {
   CreateUniversalIDV2Options,
+  MUIDSignatureProfile,
   MajikUniversalIDV2JSON,
   MajikUniversalIDV2CompactJSON,
   MajikUniversalIDV2Bundle,
@@ -61,4 +66,5 @@ export type {
   MUIDV2SigningKeyJSON,
   MUIDV2PublicKeyEntryJSON,
   MUIDV2PublicKey,
+  MUIDV2PrivateInfoCBOR,
 } from "./protocol/v2/index.js";

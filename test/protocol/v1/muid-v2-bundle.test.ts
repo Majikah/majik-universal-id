@@ -27,6 +27,19 @@ function setupUser(): MajikUser {
 }
 
 describe("MUID v2 compact and bundle serialization", () => {
+  it("round-trips the tagged MJKMSG V1 envelope through the MUID V1 compatibility artifact", async () => {
+    const identity = await createIdentity();
+    const json = identity.toJSON();
+    const privateInfo = json.metadata.private.envelope;
+    expect(privateInfo).toMatchObject({ format: "mjkmsg-v1" });
+
+    const artifact = identity.toMUID();
+    const restored = await MajikUniversalIDMUID.from(artifact.toBytes());
+    expect(restored.toJSON().private_info).toEqual(privateInfo);
+    expect(restored.toBytes()).toEqual(artifact.toBytes());
+  });
+
+
   let key: Awaited<ReturnType<typeof getTestKey>>;
   let user: MajikUser;
 

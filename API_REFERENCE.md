@@ -14,7 +14,40 @@ are maintained in the exported declaration files and source JSDoc.
 | `@majikah/majik-universal-id/v1` | V1 compatibility domain and artifact APIs |
 | `@majikah/majik-universal-id/protocol/v1` | Equivalent explicit V1 protocol entry point |
 
-The root `MajikUniversalID` is a stable, static orchestrator. It defaults new operations to V2, exposes the concrete handlers at `MajikUniversalID.v1` and `MajikUniversalID.v2`, and loads V1 or V2 records without implicit protocol conversion. The root `MajikUniversalIDMUID` name remains the latest V2 artifact parser. Explicit root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`, `MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
+The root `MajikUniversalID` is a stable, static orchestrator. It defaults new operations to V2, exposes the concrete handlers at `MajikUniversalID.v1` and `MajikUniversalID.v2`, and loads V1 or V2 records without implicit protocol conversion. New V2 identity creation supports named Signature V2 profiles and a separately selected MJKMSG V1 private-info KEM. The root `MajikUniversalIDMUID` name remains the latest V2 artifact parser. Explicit root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`, `MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
+
+## Identity creation profiles
+
+`CreateUniversalIDV2Options` extends the common identity options.
+
+| Option | Meaning |
+|---|---|
+| `signatureProfile` | `hybrid-standard` (default), `hybrid-light`, `pq-hybrid-compact`, `maximum-pq`, or `custom`. |
+| `signatureAlgorithms` | Explicit Majik Key algorithm identifiers. Required for `custom`; mutually exclusive with a named non-custom profile. |
+| `hashAlgorithm` | MajikHash identifier for the canonical identity transcript. |
+| `privateInfoKemKeyId` | ML-KEM-512, ML-KEM-768, or ML-KEM-1024 for new MJKMSG V1 private information. Defaults to ML-KEM-768. |
+
+The four core identity keys (X25519, Ed25519, ML-KEM-768 and ML-DSA-87)
+remain registered for each profile. Missing selected signer keys cause
+creation or re-attestation to fail. Re-attestation preserves the active
+Signature V2 algorithm list.
+
+## Versioned private information
+
+New MUID V2 identities store private information as:
+
+```ts
+{
+  format: "mjkmsg-v1",
+  bytes: "<canonical padded Base64 of native MJKMSG V1 bytes>"
+}
+```
+
+The V2 CBOR payload stores `bytes` as a native CBOR byte string. The MJKMSG
+recipient must bind to the identity's registered X25519 key and selected KEM
+public-key fingerprint. Historical MUID V1 and V2 artifacts containing MajikEnvelope V3 private
+information remain readable. Both MUID container generations can carry the
+tagged MJKMSG V1 subdocument; their outer protocol versions remain unchanged.
 
 ## Domain identity
 

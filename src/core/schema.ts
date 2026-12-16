@@ -1,4 +1,8 @@
-import type { MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+import type { MUIDPrivateInfoEnvelopeJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+export type {
+  MJKMSGV1PrivateInfoJSON,
+  MUIDPrivateInfoEnvelopeJSON,
+} from "../protocol/v1/muid/types.js";
 /**
  * src/core/schema.ts
  *
@@ -466,7 +470,7 @@ export interface PrivatePersonalInfo {
 /**
  * The encrypted form of PrivatePersonalInfo.
  *
- * `envelope` is a serialized MajikEnvelopeJSON — the plaintext was
+ * `envelope` is a versioned encrypted-envelope representation — the plaintext was
  * JSON.stringify(PrivatePersonalInfo) before encryption.
  *
  * `rehydrated` is the in-memory decrypted value after a successful
@@ -480,15 +484,15 @@ export interface PrivatePersonalInfo {
 export interface EncryptedPrivateInfo {
   readonly encrypted: true;
   /**
-   * Serialized MajikEnvelopeJSON. Decrypt with the bound MajikKey's ML-KEM
-   * secret key.
+   * Serialized, versioned encrypted private-info envelope. MJKMSG V1 uses
+   * the selected ML-KEM key and the bound X25519 key agreement material.
    *
    * Absent only when metadata.didit.tier === IDTier.PENDING_REVERIFICATION —
    * i.e. immediately after rotateKey(), before the next Didit session
    * completes and rebuilds private info under the new key. Every other
    * tier value requires this to be present; see _validateJSON().
    */
-  envelope?: import("@majikah/majik-envelope").MajikEnvelopeJSON;
+  envelope?: MUIDPrivateInfoEnvelopeJSON;
   /**
    * In-memory only — populated after decryptPrivate().
    * Stripped from toJSON() output — never persisted.

@@ -14,6 +14,10 @@ import type {
   MUIDPrivateInfoJSON,
   MUIDEnvelopeCBOR,
 } from "../v1/muid/types.js";
+import type {
+  MUIDPrivateInfoEnvelopeJSON,
+  MJKMSGV1PrivateInfoJSON,
+} from "../../core/schema.js";
 
 /** JSON representation of one namespaced public-key registry entry. The key bytes use canonical padded Base64. */
 export interface MUIDV2PublicKeyEntryJSON {
@@ -62,8 +66,8 @@ export interface MajikUniversalIDMUIDV2JSON extends MUIDV2IdentityClaims {
   id: string;
   signingKey: MUIDV2SigningKeyJSON;
   signature: MajikSignatureV2JSON;
-  /** Optional encrypted MajikEnvelope v3; plaintext is forbidden. */
-  privateInfo?: MUIDPrivateInfoJSON;
+  /** Optional versioned encrypted private information; plaintext is forbidden. */
+  privateInfo?: MUIDPrivateInfoEnvelopeJSON;
 }
 
 /** Unsigned fields included in the canonical identity transcript. */
@@ -87,12 +91,21 @@ export interface MUIDV2SigningKeyCBOR {
 }
 
 /** Root CBOR payload; signature is an opaque, independently validated CBOR byte string. */
+export interface MJKMSGV1PrivateInfoCBOR {
+  format: "mjkmsg-v1";
+  /** Exact native MJKMSG V1 bytes, encoded as a CBOR byte string. */
+  bytes: Uint8Array;
+}
+
+/** Historical MJKMSG V3 or current MJKMSG V1 private-info CBOR representation. */
+export type MUIDV2PrivateInfoCBOR = MUIDEnvelopeCBOR | MJKMSGV1PrivateInfoCBOR;
+
 export interface MajikUniversalIDMUIDV2CBOR extends MUIDV2IdentityClaims {
   version: 2;
   id: string;
   signingKey: MUIDV2SigningKeyCBOR;
   signature: Uint8Array;
-  privateInfo?: MUIDEnvelopeCBOR;
+  privateInfo?: MUIDV2PrivateInfoCBOR;
 }
 
 export type {

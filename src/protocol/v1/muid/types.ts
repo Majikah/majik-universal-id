@@ -2,7 +2,7 @@
  * MUID v1 logical and CBOR-native protocol types.
  * These are independent of the MajikUniversalID domain class.
  */
-import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import type { MajikEnvelopeV3JSON } from "@majikah/majik-envelope";
 import type { KeyId } from "@majikah/majik-key";
 
 /**
@@ -52,8 +52,30 @@ export interface MUIDCompactSignatureJSON {
   sessionContextHash?: string;
 }
 
-/** plaintext is deliberately excluded from an artifact's private-info envelope. */
-export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeJSON, "plaintext">;
+/** plaintext is deliberately excluded from a legacy V3 private-info envelope. */
+export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeV3JSON, "plaintext">;
+
+/** Current MJKMSG V1 envelope stored as exact binary bytes in canonical Base64 JSON. */
+export interface MJKMSGV1PrivateInfoJSON {
+  readonly format: "mjkmsg-v1";
+  readonly bytes: string;
+}
+
+/** Private-info envelope formats accepted by MUID container V1 and V2. */
+export type MUIDPrivateInfoEnvelopeJSON =
+  | MUIDPrivateInfoJSON
+  | MJKMSGV1PrivateInfoJSON;
+
+/** MJKMSG V1 is retained as raw bytes inside the MUID CBOR payload. */
+export interface MJKMSGV1PrivateInfoCBOR {
+  format: "mjkmsg-v1";
+  bytes: Uint8Array;
+}
+
+/** CBOR-native representation of all supported private-info versions. */
+export type MUIDPrivateInfoCBOR =
+  | MUIDEnvelopeCBOR
+  | MJKMSGV1PrivateInfoCBOR;
 
 /**
  * Logical JSON form of the MUID payload before conversion to CBOR-native byte strings.
@@ -63,7 +85,7 @@ export interface MajikUniversalIDMUIDCanonicalJSON {
   id: string;
   signing_key: MUIDSigningKeyJSON;
   signature: MUIDCompactSignatureJSON;
-  private_info?: MUIDPrivateInfoJSON;
+  private_info?: MUIDPrivateInfoEnvelopeJSON;
 }
 
 // ─── CBOR-native wire structures ────────────────────────────────────────────
@@ -156,7 +178,7 @@ export interface MajikUniversalIDMUIDCBOR {
   id: string;
   signing_key: MUIDSigningKeyCBOR;
   signature: MUIDCompactSignatureCBOR;
-  private_info?: MUIDEnvelopeCBOR;
+  private_info?: MUIDPrivateInfoCBOR;
 }
 
 /** File extends Blob; Uint8Array includes Node Buffer instances. */

@@ -7,7 +7,7 @@ import type { MUIDFileLike, MUIDSigningKeyJSON } from "../protocol/v1/muid/types
  * External package types are imported directly from their packages.
  */
 
-import { MajikKeyAddress } from "@majikah/majik-key";
+import { MajikKeyAddress, KeyId } from "@majikah/majik-key";
 import type { DiditMapperResult } from "./didit/schema.js";
 import { DiditStage, IDTier, SignatureVerificationOutcome } from "./enums.js";
 import type {
@@ -31,11 +31,7 @@ export type {
   SignOptions,
 } from "@majikah/majik-signature";
 export type { MajikUser } from "@thezelijah/majik-user";
-export type {
-  MajikEnvelopeJSON,
-  MajikRecipient,
-  MajikIdentity,
-} from "@majikah/majik-envelope";
+export type { MajikEnvelopeV3JSON } from "@majikah/majik-envelope";
 
 // ── Re-export DiditMapperResult for use in WebhookProcessResult ───────────────
 export type { DiditMapperResult } from "./didit/schema.js";
@@ -48,6 +44,8 @@ export type { DiditMapperResult } from "./didit/schema.js";
  * Options required to create a MajikUniversalID, including account scope and optional locale or schema version.
  */
 export interface CreateUniversalIDOptions {
+  /** KEM used for newly written MJKMSG V1 private-info envelopes. Defaults to ML-KEM-768. */
+  privateInfoKemKeyId?: KeyId;
   /** account_id of the Majikah tenant. Required. */
   account_id: string;
   /** Preferred locale e.g. "en-PH". Defaults to "en-PH". */
@@ -269,6 +267,8 @@ export interface DecryptPrivateResult {
  * Options for sharePrivate().
  */
 export interface SharePrivateOptions {
+  /** Optional KEM override for MJKMSG V1 sharing; otherwise retain the envelope profile. */
+  kemKeyId?: KeyId;
   /**
    * The MajikKey instances of the recipients who should be able to decrypt.
    * Each key must have mlKemPublicKey present (does NOT need to be unlocked).
