@@ -11,6 +11,7 @@
  * exact MJKMSG V1 bytes as a native CBOR byte string.
  */
 import { KeyId } from "@majikah/majik-key";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { MajikEnvelope } from "@majikah/majik-envelope";
 import {
   MajikHash,
