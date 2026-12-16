@@ -16,7 +16,9 @@ import {
   MajikHash,
   MajikSignatureRecordV2,
 } from "@majikah/majik-signature";
-import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  computeMJKMSGV1KemPublicKeyFingerprint,
+} from "@majikah/majik-envelope";
 import {
   MAX_MUID_V2_ID_CHARS,
   MAX_MUID_V2_KEY_ID_CHARS,
@@ -518,7 +520,14 @@ function validatePrivateInfo(
       recipient.identityPublicKey === x25519PublicKey &&
       bytesToBase64(recipient.keyAgreementPublicKey) === x25519PublicKey &&
       !!registeredKemKey &&
-      equalBytes(sha256(registeredKemKey.publicKey), recipient.kemKeyFingerprint),
+      equalBytes(
+        computeMJKMSGV1KemPublicKeyFingerprint({
+          publicKey: registeredKemKey.publicKey,
+          keyId: envelope.kemKeyId,
+          suiteId: envelope.suiteId,
+        }),
+        recipient.kemKeyFingerprint,
+      ),
     );
     if (!addressedToIdentity) {
       throw new TypeError("MJKMSG V1 privateInfo must include the identity's bound X25519 recipient");

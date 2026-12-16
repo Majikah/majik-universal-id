@@ -5,7 +5,10 @@
  * without changing their serialized representation or V1 wire contract.
  */
 import { KeyId, type MajikKey } from "@majikah/majik-key";
-import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  computeMJKMSGV1KemPublicKeyFingerprint,
+  getMJKMSGV1SuiteForKem,
+} from "@majikah/majik-envelope";
 import {
   MajikEnvelope,
   MajikEnvelopeV3,
@@ -105,7 +108,12 @@ export async function encryptPrivateInfoV1(
 async function decryptMJKMSGV1(envelope: MajikEnvelope, key: MajikKey): Promise<Uint8Array> {
   const kemKeyId = envelope.kemKeyId;
   const expected = privateInfoRecipient(key, kemKeyId);
-  const expectedKemFingerprint = sha256(expected.kemPublicKey);
+  const suiteId = getMJKMSGV1SuiteForKem(kemKeyId).id;
+  const expectedKemFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
+    publicKey: expected.kemPublicKey,
+    keyId: kemKeyId,
+    suiteId,
+  });
   const recipient = envelope.data.recipients.find((entry) =>
     entry.identityFingerprint === expected.identityFingerprint &&
     entry.identityPublicKey === expected.identityPublicKey &&
