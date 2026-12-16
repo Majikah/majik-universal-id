@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KeyId, type MajikKey } from "@majikah/majik-key";
+import { MajikEnvelope } from "@majikah/majik-envelope";
 import {
   HASH_ALGORITHM_ID,
   MajikSignature,
@@ -13,6 +14,7 @@ import {
 import type {
   MUIDV2SigningKeyJSON,
 } from "../../../src/protocol/v2/types";
+import { muidV2DocumentToCBOR } from "../../../src/protocol/v2/cbor-wire";
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -28,7 +30,10 @@ function requiredPublicKey(key: MajikKey, id: KeyId): Uint8Array {
   return bytes;
 }
 
-async function createV2Artifact(key: MajikKey) {
+async function createV2Artifact(
+  key: MajikKey,
+  privateInfo?: { format: "mjkmsg-v1"; bytes: string },
+) {
   const signingKey: MUIDV2SigningKeyJSON = {
     version: 2,
     fingerprint: key.fingerprint,
@@ -53,6 +58,7 @@ async function createV2Artifact(key: MajikKey) {
   const transcript = buildMUIDV2IdentityTranscript({
     ...identityClaims,
     signingKey,
+    ...(privateInfo ? { privateInfo } : {}),
   });
   const signature = await MajikSignature.v2.sign(transcript, key, {
     algorithms: [KeyId.ED25519],
@@ -63,6 +69,7 @@ async function createV2Artifact(key: MajikKey) {
     ...identityClaims,
     signingKey,
     signature: signature.toJSON(),
+    ...(privateInfo ? { privateInfo } : {}),
   });
   return { artifact, signingKey, signature };
 }
@@ -88,6 +95,39 @@ describe("MUID protocol V2 binary artifact", () => {
 
     const verification = await restored.verifyIdentityAttestation();
     expect(verification.valid).toBe(true);
+  });
+
+  it("stores MJKMSG V1 private-info as native CBOR bytes and round-trips it", async () => {
+    const key = await getTestKey();
+    const envelope = await MajikEnvelope.encrypt({
+      recipients: [{
+        identityFingerprint: key.fingerprint,
+        identityPublicKey: key.publicKeyBase64,
+        kemPublicKey: requiredPublicKey(key, KeyId.ML_KEM_768),
+        keyAgreementPublicKey: requiredPublicKey(key, KeyId.X25519),
+      }],
+      plaintext: new TextEncoder().encode(JSON.stringify({ profile: "private" })),
+      kemKeyId: KeyId.ML_KEM_768,
+      contentType: "application/json",
+      contentEncoding: "utf-8",
+    });
+    const privateInfo = {
+      format: "mjkmsg-v1" as const,
+      bytes: bytesToBase64(envelope.toMJKMSG()),
+    };
+    const { artifact } = await createV2Artifact(key, privateInfo);
+    const payload = muidV2DocumentToCBOR(artifact.toJSON());
+
+    expect(payload.privateInfo).toMatchObject({ format: "mjkmsg-v1" });
+    expect(
+      payload.privateInfo && "format" in payload.privateInfo
+        ? payload.privateInfo.bytes
+        : undefined,
+    ).toBeInstanceOf(Uint8Array);
+
+    const restored = await MajikUniversalIDMUIDV2.from(artifact.toBytes());
+    expect(restored.toJSON().privateInfo).toEqual(privateInfo);
+    expect((await restored.verifyIdentityAttestation()).valid).toBe(true);
   });
 
   it("rejects an identity transcript change after signing", async () => {

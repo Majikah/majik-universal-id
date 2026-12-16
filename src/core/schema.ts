@@ -466,7 +466,7 @@ export interface PrivatePersonalInfo {
 /**
  * The encrypted form of PrivatePersonalInfo.
  *
- * `envelope` is a serialized MajikEnvelopeJSON — the plaintext was
+ * `envelope` is a versioned encrypted-envelope representation — the plaintext was
  * JSON.stringify(PrivatePersonalInfo) before encryption.
  *
  * `rehydrated` is the in-memory decrypted value after a successful
@@ -477,18 +477,50 @@ export interface PrivatePersonalInfo {
  *
  * The `encrypted` discriminant allows TypeScript to narrow the union.
  */
+/**
+ * Versioned private-info envelope written by current MUID V2 identities.
+ * The bytes are the exact canonical native MJKMSG V1 representation encoded
+ * as padded Base64 for JSON persistence. CBOR persistence stores raw bytes.
+ */
+export interface MJKMSGV1PrivateInfoJSON {
+  readonly format: "mjkmsg-v1";
+  readonly bytes: string;
+}
+
+/**
+ * Private-info envelope formats accepted by the version-aware identity facade.
+ * Historical MUID V1 and early MUID V2 artifacts continue to use MJKMSG V3.
+ */
+export type MUIDPrivateInfoEnvelopeJSON =
+  | import("@majikah/majik-envelope").MajikEnvelopeV3JSON
+  | MJKMSGV1PrivateInfoJSON;
+
+/**
+ * Current MUID V2 private-information storage wrapper. The bytes field contains
+ * the exact canonical native MJKMSG V1 representation encoded as Base64 in JSON.
+ */
+export interface MJKMSGV1PrivateInfoJSON {
+  readonly format: "mjkmsg-v1";
+  readonly bytes: string;
+}
+
+/** Version-aware formats accepted by the identity facade. */
+export type MUIDPrivateInfoEnvelopeJSON =
+  | import("@majikah/majik-envelope").MajikEnvelopeV3JSON
+  | MJKMSGV1PrivateInfoJSON;
+
 export interface EncryptedPrivateInfo {
   readonly encrypted: true;
   /**
-   * Serialized MajikEnvelopeJSON. Decrypt with the bound MajikKey's ML-KEM
-   * secret key.
+   * Serialized, versioned encrypted private-info envelope. MJKMSG V1 uses
+   * the selected ML-KEM key and the bound X25519 key agreement material.
    *
    * Absent only when metadata.didit.tier === IDTier.PENDING_REVERIFICATION —
    * i.e. immediately after rotateKey(), before the next Didit session
    * completes and rebuilds private info under the new key. Every other
    * tier value requires this to be present; see _validateJSON().
    */
-  envelope?: import("@majikah/majik-envelope").MajikEnvelopeJSON;
+  envelope?: MUIDPrivateInfoEnvelopeJSON;
   /**
    * In-memory only — populated after decryptPrivate().
    * Stripped from toJSON() output — never persisted.

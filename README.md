@@ -61,7 +61,7 @@ The package retains an explicit V1 compatibility API for historical identities, 
 - **Cryptographic identity binding.** A MajikUniversalID binds a MajikUser account to a MajikKey public-key identity and account scope.
 - **Algorithm-agile identity attestation.** Protocol V2 uses Majik Signature V2 and MajikHash; the default signing profile is hybrid Ed25519 + ML-DSA-87, with the profile and hash explicitly recorded.
 - **Versioned public-key sets.** A namespaced key set records the classic and post-quantum public keys associated with the identity.
-- **Encrypted private information.** Private personal information is encrypted into a MajikEnvelope using ML-KEM-768 recipient encryption. Decrypted values are memory-only and excluded from persisted representations.
+- **Encrypted private information.** New MUID V2 identities write MJKMSG V1 envelopes using ML-KEM-768 by default, with ML-KEM-512/768/1024 selectable. Historical MajikEnvelope V3 envelopes remain readable. Decrypted values are memory-only and excluded from persisted representations.
 - **Compact persistence.** Store a small queryable JSON projection in the database and the accompanying `.muid` artifact in private object storage.
 - **Portable binary format.** A fixed header and CBOR payload encode cryptographic values as byte strings instead of Base64 text.
 - **Compatibility.** V1 identities and Signature V1 records remain loadable through the version-aware facade and the explicit `/v1` API.
@@ -138,7 +138,7 @@ MUID keeps several version coordinates independent:
 - Historical `identity_version: 1` and `identity_version: 2` identify the original V1 domain hash profiles. They remain part of the compatibility projection and are not the new protocol version.
 - `protocol_version: 2` identifies the current domain/wire protocol. Its V2 attestation signs a canonical transcript containing the identity ID, user and account ownership, username, creation timestamp, key registry, and encrypted private envelope.
 - The outer container version and CBOR payload version independently select the binary framing and payload schema. V2 uses container/payload version 2; V1 artifacts remain version 1.
-- The Majik Signature record version and MajikEnvelope version are separately encoded. V2 identity attestations use Signature V2; the current encrypted private-info profile remains MajikEnvelope v3 with ML-KEM-768.
+- The Majik Signature and MJKMSG record versions are independently encoded. V2 identity attestations use Signature V2; new private-info envelopes use MJKMSG V1 (ML-KEM-768 by default). Existing V2 artifacts with MajikEnvelope V3 private info remain readable.
 
 Legacy hashes and Signature V1 attestations are verified through the original V1 path. Loading or exporting a legacy record does not silently rewrite its hash or signature.
 
@@ -196,9 +196,31 @@ published key set, not the key material stored in the Majik Key account.
 
 
 
+### Signature profiles
+
+New MUID V2 identities accept a named Signature V2 profile through
+`signatureProfile`. The default is `"hybrid-standard"`.
+
+| Profile | Signature algorithms |
+|---|---|
+| `hybrid-standard` | Ed25519 + ML-DSA-87 |
+| `hybrid-light` | Ed25519 + ML-DSA-44 |
+| `pq-hybrid-compact` | ML-DSA-87 + SLH-DSA-SHA2-128S |
+| `maximum-pq` | ML-DSA-87 + SLH-DSA-SHAKE-256S |
+| `custom` | Explicit `signatureAlgorithms` array required |
+
+The four identity core keys (X25519, Ed25519, ML-KEM-768 and ML-DSA-87)
+remain in the MUID key registry regardless of the selected signature profile.
+The SDK fails when a selected signing key is missing rather than silently
+substituting another profile. Re-attestation preserves the active algorithms.
+
+New identity creation also accepts `privateInfoKemKeyId` to select ML-KEM-512,
+ML-KEM-768 or ML-KEM-1024 for the MJKMSG V1 private-info envelope. Omitting it
+uses ML-KEM-768. This choice is independent of the Signature V2 profile.
+
 ### Private information
 
-Private personal information is encrypted before persistence. The stored representation contains the encrypted MajikEnvelope, not the decrypted profile. A successful decryption populates an in-memory value for the current instance only.
+Private personal information is encrypted before persistence. The stored MUID V2 representation contains a versioned private-info wrapper whose `bytes` field is the canonical MJKMSG V1 binary envelope encoded as Base64. The MUID V2 CBOR payload stores those exact bytes as a CBOR byte string. Historical MajikEnvelope V3 values remain accepted. A successful decryption populates an in-memory value for the current instance only.
 
 - Do not store `PrivatePersonalInfo` or a `rehydrated` value.
 - Do not put private information into a compact database projection.
@@ -340,7 +362,7 @@ if (result.success) {
 
 `decryptPrivate()` returns a result object. Check `success` before accessing the `privateInfo` getter. The getter throws while private information is locked.
 
-To share private information, use `sharePrivate()` with the bound unlocked sender key and the recipients' public Majik Keys. The returned value is a MajikEnvelope scanner string; distribute it only through an authorized channel.
+To share private information, use `sharePrivate()` with the bound unlocked sender key and the recipients' public Majik Keys. The returned value is an MJKMSG V1 scanner string; distribute it only through an authorized channel.
 
 ## Signing and verification
 
@@ -406,7 +428,7 @@ The binary container is independent of the domain model. The root `MajikUniversa
 | Payload length | 4 bytes | Unsigned big-endian CBOR byte length |
 | Payload | Variable | Exactly one CBOR data item |
 
-V1 payloads contain the legacy compact hybrid identity signature. V2 payloads contain a complete Majik Signature V2 record as its own CBOR byte string. Both carry the namespaced key registry and optional encrypted MajikEnvelope v3. Cryptographic values are CBOR byte strings. The registered media type is `application/vnd.majikah.muid`; the file extension is `.muid`.
+V1 payloads contain the legacy compact hybrid identity signature and retain their historical MajikEnvelope V3 private-info schema. V2 payloads contain a complete Majik Signature V2 record as its own CBOR byte string; new V2 private-info is MJKMSG V1 native bytes carried in a CBOR byte string. Pre-existing V2 MajikEnvelope V3 envelopes remain readable. Cryptographic values are CBOR byte strings. The registered media type is `application/vnd.majikah.muid`; the file extension is `.muid`.
 
 The parser rejects unsupported framing, malformed CBOR, trailing data, invalid UTF-8, excessive nesting, and oversized input. See the consolidated [MUID_SPEC.md](./MUID_SPEC.md) for both protocol generations.
 
@@ -470,7 +492,7 @@ The exported TypeScript declarations and source JSDoc are authoritative for exac
 - Package version: **2.0.0** (pre-release review); root creation/signing API defaults to MUID protocol V2.
 - Current binary container/payload version: **2**; the version-aware domain facade can reconstruct V1 records and bundles using the original V1 verification path.
 - Current identity attestation: **Majik Signature V2** with the hash algorithm recorded in the signature.
-- Current private-info envelope: **MajikEnvelope v3** using the existing ML-KEM-768 profile.
+- Current private-info envelope: **MJKMSG V1**, with ML-KEM-768 as the default and ML-KEM-512/768/1024 selectable.
 - Historical `identity_version: 1|2`, Signature V1 records, and V1 bundles remain supported.
 - Use `MajikUniversalIDV1`, `MajikUniversalIDMUIDV1`, or the `/v1` package entry point for explicit legacy workflows.
 

@@ -10,7 +10,7 @@
  * Responsibilities:
  *   - Anchors a MajikUser to one MajikKey signing bundle (1:1:1 binding)
  *   - Stores and graduates Didit verification state across 5 stages
- *   - Encrypts private personal info with MajikEnvelope (ML-KEM-768)
+ *   - Writes new private info as MJKMSG V1 and reads historical MajikEnvelope V3
  *   - Verifies any content or file signed by the bound MajikKey
  *   - Maintains a full signature history with per-record audit logs
  *   - Enforces immutability: verified identities cannot be mutated until
@@ -42,8 +42,13 @@ import type {
 } from "@majikah/majik-signature";
 import { KeyId, getAlgorithm, type MajikKey } from "@majikah/majik-key";
 import { base64ToUint8Array, type MajikUser } from "@thezelijah/majik-user";
-import { MajikEnvelope } from "@majikah/majik-envelope";
-import type { MajikEnvelopeJSON, MajikRecipient, MajikIdentity } from "@majikah/majik-envelope";
+import {
+  decryptPrivateInfo,
+  encryptPrivateInfoV1,
+  isMJKMSGV1PrivateInfo,
+  parseMJKMSGV1PrivateInfo,
+  sharePrivateInfoV1,
+} from "../../core/private-info.js";
 
 import {
   IDStatus,
@@ -793,6 +798,7 @@ export class MajikUniversalID {
     const privateField = await MajikUniversalID._encryptPrivateInfo(
       rawPrivate,
       key,
+      options.privateInfoKemKeyId,
     );
 
     // Attach rehydrated so privateInfo is accessible immediately after create()
@@ -1044,6 +1050,11 @@ export class MajikUniversalID {
     };
 
     const envelope = this.#metadata.private.envelope;
+    if (envelope && isMJKMSGV1PrivateInfo(envelope)) {
+      throw new MajikUniversalIDIntegrityError(
+        "MJKMSG V1 private-info envelopes must be stored in a MUID V2 artifact; MUID V1 is a read-compatibility format.",
+      );
+    }
     return MajikUniversalIDMUID.fromDocument({
       version: 1,
       id: this.#id,
@@ -1386,7 +1397,7 @@ export class MajikUniversalID {
           ...(document.private_info
             ? {
                 envelope:
-                  document.private_info as unknown as MajikEnvelopeJSON,
+                  document.private_info as MUIDPrivateInfoJSON,
               }
             : {}),
         },
@@ -1477,14 +1488,6 @@ export class MajikUniversalID {
         reason: `Key fingerprint '${key.fingerprint}' does not match the bound key '${this.#signing_key.fingerprint}'`,
       };
     }
-    if (!key.hasKey(KeyId.ML_KEM_768)) {
-      return {
-        success: false,
-        reason:
-          "MajikKey is missing mlKemSecretKey — re-import via importFromMnemonicBackup()",
-      };
-    }
-
     try {
       const decrypted = await this._decryptEnvelope(key);
       this.#metadata = {
@@ -1540,48 +1543,25 @@ export class MajikUniversalID {
     if (senderKey.fingerprint !== this.#signing_key.fingerprint) {
       throw new MajikUniversalIDKeyNotFoundError(senderKey.fingerprint);
     }
-    if (!senderKey.hasKey(KeyId.ML_KEM_768)) {
-      throw new MajikUniversalIDKeyError(
-        "senderKey is missing its ML-KEM-768 private key — restore the account key material.",
-      );
-    }
-
-    for (const r of recipients) {
-      if (!r.hasKey(KeyId.ML_KEM_768)) {
-        throw new MajikUniversalIDKeyError(
-          `Recipient key (fingerprint: ${r.fingerprint}) is missing mlKemPublicKey`,
-        );
-      }
-    }
-
-    // Decrypt if not already rehydrated
+    // Decrypt if not already rehydrated, then re-encrypt with MJKMSG V1.
     const plaintext: PrivatePersonalInfo =
       this.#metadata.private.rehydrated ??
       (await this._decryptEnvelope(senderKey));
 
-    // Build recipient list: sender first, then deduplicated additional recipients
-    const allRecipients: MajikRecipient[] = [
-      {
-        fingerprint: senderKey.fingerprint,
-        mlKemPublicKey: senderKey.getPublicKey(KeyId.ML_KEM_768),
-      },
-      ...recipients
-        .filter((r) => r.fingerprint !== senderKey.fingerprint)
-        .map((r) => ({
-          fingerprint: r.fingerprint,
-          mlKemPublicKey: r.getPublicKey(KeyId.ML_KEM_768),
-        })),
-    ];
-
-    const shareEnvelope = await MajikEnvelope.encrypt({
-      plaintext: JSON.stringify(plaintext),
-      recipients: allRecipients,
-      // senderFingerprint required only for group (2+ recipients)
-      senderFingerprint:
-        allRecipients.length > 1 ? senderKey.fingerprint : undefined,
-    });
-
-    return shareEnvelope.toScannerString();
+    try {
+      return await sharePrivateInfoV1(
+        plaintext,
+        senderKey,
+        recipients,
+        options.kemKeyId,
+        this.#metadata.private.envelope,
+      );
+    } catch (error) {
+      throw new MajikUniversalIDPrivateInfoEncryptionError(
+        "Failed to share encrypted private information",
+        error,
+      );
+    }
   }
 
   // ═══════════════════════════════════════════
@@ -3152,13 +3132,7 @@ export class MajikUniversalID {
       throw new MajikUniversalIDPrivateInfoNotYetAvailableError();
     }
 
-    const envelope = MajikEnvelope.fromJSON(envelopeJSON);
-    const identity: MajikIdentity = {
-      fingerprint: key.fingerprint,
-      mlKemSecretKey: key.getPrivateKey(KeyId.ML_KEM_768),
-    };
-    const plaintext = await envelope.decrypt(identity);
-    return JSON.parse(plaintext) as PrivatePersonalInfo;
+    return decryptPrivateInfo(envelopeJSON, key);
   }
 
   /**
@@ -3169,7 +3143,6 @@ export class MajikUniversalID {
     try {
       if (key.isLocked) return;
       if (key.fingerprint !== this.#signing_key.fingerprint) return;
-      if (!key.hasKey(KeyId.ML_KEM_768)) return;
 
       const decrypted = await this._decryptEnvelope(key);
       this.#metadata = {
@@ -3465,32 +3438,22 @@ export class MajikUniversalID {
   private static async _encryptPrivateInfo(
     info: PrivatePersonalInfo,
     key: MajikKey,
+    kemKeyId: KeyId = KeyId.ML_KEM_768,
   ): Promise<EncryptedPrivateInfo> {
-    if (!key.hasKey(KeyId.ML_KEM_768)) {
-      throw new MajikUniversalIDPrivateInfoEncryptionError(
-        "MajikKey is missing its ML-KEM-768 public key — cannot encrypt private info. " +
-          "Ensure the key was imported via importFromMnemonicBackup().",
-      );
-    }
-
     try {
-      const envelope = await MajikEnvelope.encrypt({
-        plaintext: JSON.stringify(info),
-        recipients: [
-          { fingerprint: key.fingerprint, mlKemPublicKey: key.getPublicKey(KeyId.ML_KEM_768) },
-        ],
-        // senderFingerprint not required for single recipient
-      });
-
+      const envelope = await encryptPrivateInfoV1(
+        info,
+        key,
+        kemKeyId,
+      );
       return {
         encrypted: true,
-        envelope: envelope.toJSON(),
-        // rehydrated intentionally not set here — caller attaches it
+        envelope,
       };
     } catch (err) {
       if (err instanceof MajikUniversalIDPrivateInfoEncryptionError) throw err;
       throw new MajikUniversalIDPrivateInfoEncryptionError(
-        "Failed to encrypt private personal info",
+        "Failed to encrypt private personal info using MJKMSG V1",
         err,
       );
     }
@@ -3772,11 +3735,32 @@ export class MajikUniversalID {
         );
       }
       try {
-        const normalizedEnvelope = envelopeToCBOR(
-          envelope as unknown as MajikEnvelopeJSON,
-        );
-        if (bytesToBase64(normalizedEnvelope.fingerprint) !== signingKey.fingerprint) {
-          throw new TypeError("private-info envelope fingerprint does not match signing_key");
+        if (isMJKMSGV1PrivateInfo(envelope)) {
+          if (d.identity_version !== 2) {
+            throw new TypeError("MJKMSG V1 private info requires identity_version 2");
+          }
+          const parsed = parseMJKMSGV1PrivateInfo(envelope);
+          const keySet = d.signing_key_set as MUIDSigningKeyJSON | undefined;
+          const boundRecipient = parsed.data.recipients.some((recipient) =>
+            recipient.identityFingerprint === signingKey.fingerprint &&
+            recipient.identityPublicKey === signingKey.x25519_public_key &&
+            bytesToBase64(recipient.keyAgreementPublicKey) === signingKey.x25519_public_key &&
+            !!keySet?.keys.some((entry) =>
+              entry.id === recipient.kemKeyId &&
+              bytesToBase64(sha256(base64ToBytes(entry.publicKey))) ===
+                bytesToBase64(recipient.kemKeyFingerprint),
+            ),
+          );
+          if (!boundRecipient) {
+            throw new TypeError("MJKMSG V1 private-info recipient does not match signing_key");
+          }
+        } else {
+          const normalizedEnvelope = envelopeToCBOR(
+            envelope as unknown as MUIDPrivateInfoJSON,
+          );
+          if (bytesToBase64(normalizedEnvelope.fingerprint) !== signingKey.fingerprint) {
+            throw new TypeError("private-info envelope fingerprint does not match signing_key");
+          }
         }
       } catch (error) {
         throw new MajikUniversalIDDeserializationError(

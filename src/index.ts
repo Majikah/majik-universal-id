@@ -50,6 +50,7 @@ export {
 } from "./protocol/v2/index.js";
 export type {
   CreateUniversalIDV2Options,
+  MUIDSignatureProfile,
   MajikUniversalIDV2JSON,
   MajikUniversalIDV2CompactJSON,
   MajikUniversalIDV2Bundle,
@@ -61,4 +62,5 @@ export type {
   MUIDV2SigningKeyJSON,
   MUIDV2PublicKeyEntryJSON,
   MUIDV2PublicKey,
+  MUIDV2PrivateInfoCBOR,
 } from "./protocol/v2/index.js";

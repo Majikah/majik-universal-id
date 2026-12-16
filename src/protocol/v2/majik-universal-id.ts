@@ -10,6 +10,10 @@ import { KeyId, type MajikKey } from "@majikah/majik-key";
 import {
   MajikSignature,
   MajikSignatureRecordV2,
+  SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS,
+  SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
+  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+  SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
   type MajikSignatureJSON,
   type MajikSignatureV2JSON,
   type SignOptionsV2,
@@ -23,7 +27,7 @@ import {
   type FileLike,
 } from "@majikah/majik-signature";
 import type { MajikUser } from "@thezelijah/majik-user";
-import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import type { MUIDPrivateInfoEnvelopeJSON } from "../../core/schema.js";
 
 import { MajikUniversalID as MajikUniversalIDV1 } from "../v1/majik-universal-id.js";
 import { MajikUniversalIDMUIDV2 } from "./majik-universal-id-muid.js";
@@ -80,12 +84,48 @@ import {
   computeMUIDIdentityHashV2,
 } from "../../core/utils.js";
 
-/** Options for creating a protocol V2 identity, including optional Signature V2 algorithms and transcript hash selection. */
+/** Named identity-signing profiles backed directly by Majik Signature's immutable presets. */
+export type MUIDSignatureProfile =
+  | "hybrid-standard"
+  | "hybrid-light"
+  | "pq-hybrid-compact"
+  | "maximum-pq"
+  | "custom";
+
+/** Options for creating a protocol V2 identity, including encryption and Signature V2 profiles. */
 export interface CreateUniversalIDV2Options extends CreateUniversalIDOptions {
-  /** Selected V2 signature algorithms. Omit to use the current hybrid defaults. */
+  /** Named signature profile; defaults to hybrid-standard. */
+  signatureProfile?: MUIDSignatureProfile;
+  /** Explicit algorithms; supplying these without a named profile selects custom mode. */
   signatureAlgorithms?: readonly KeyId[];
   /** Selected identity-transcript digest. Omit to use the Majik Signature V2 default. */
   hashAlgorithm?: HashAlgorithmId;
+}
+
+const MUID_SIGNATURE_PROFILE_ALGORITHMS: Readonly<Record<Exclude<MUIDSignatureProfile, "custom">, readonly KeyId[]>> = Object.freeze({
+  "hybrid-standard": SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS,
+  "hybrid-light": SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
+  "pq-hybrid-compact": SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+  "maximum-pq": SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
+});
+
+function resolveMUIDSignatureAlgorithms(
+  options: Pick<CreateUniversalIDV2Options, "signatureProfile" | "signatureAlgorithms">,
+): readonly KeyId[] {
+  if (options.signatureAlgorithms) {
+    if (options.signatureProfile && options.signatureProfile !== "custom") {
+      throw new TypeError("Specify either signatureProfile or signatureAlgorithms, not both");
+    }
+    if (options.signatureAlgorithms.length === 0) {
+      throw new TypeError("Custom signature profile must contain at least one algorithm");
+    }
+    return options.signatureAlgorithms;
+  }
+  const profile = options.signatureProfile ?? "hybrid-standard";
+  if (profile === "custom") {
+    throw new TypeError("The custom signature profile requires signatureAlgorithms");
+  }
+  return MUID_SIGNATURE_PROFILE_ALGORITHMS[profile];
 }
 
 /** Full JSON persistence shape for a V2 identity. The `muid_v2` field is the authoritative V2 artifact; the V1 signature is retained only as a compatibility bridge. */
@@ -392,6 +432,7 @@ export class MajikUniversalIDV2 {
     key: MajikKey,
     options: CreateUniversalIDV2Options,
   ): Promise<MajikUniversalIDV2> {
+    resolveMUIDSignatureAlgorithms(options);
     const legacy = await MajikUniversalIDV1.create(user, key, options);
     const artifact = await MajikUniversalIDV2.#createArtifact(
       legacy,
@@ -404,7 +445,7 @@ export class MajikUniversalIDV2 {
   static async #createArtifact(
     legacy: MajikUniversalIDV1,
     key: MajikKey,
-    options: Pick<CreateUniversalIDV2Options, "signatureAlgorithms" | "hashAlgorithm"> = {},
+    options: Pick<CreateUniversalIDV2Options, "signatureProfile" | "signatureAlgorithms" | "hashAlgorithm"> = {},
   ): Promise<MajikUniversalIDMUIDV2> {
     if (key.isLocked) {
       throw new Error("MajikKey must be unlocked to create a MUID V2 attestation");
@@ -426,17 +467,22 @@ export class MajikUniversalIDV2 {
       createdAt: data.timestamp,
     };
     const privateInfo = data.metadata.private.envelope as
-      | import("../v1/muid/types.js").MUIDPrivateInfoJSON
+      | MUIDPrivateInfoEnvelopeJSON
       | undefined;
     const transcript = buildMUIDV2IdentityTranscript({
       ...claims,
       signingKey,
       ...(privateInfo !== undefined ? { privateInfo } : {}),
     });
+    const algorithms = resolveMUIDSignatureAlgorithms(options);
+    const missingAlgorithms = algorithms.filter((algorithm) => !key.hasKey(algorithm));
+    if (missingAlgorithms.length > 0) {
+      throw new Error(
+        "MajikKey is missing the signature-profile key(s): " + missingAlgorithms.join(", "),
+      );
+    }
     const signature = await MajikSignature.v2.sign(transcript, key, {
-      ...(options.signatureAlgorithms
-        ? { algorithms: options.signatureAlgorithms }
-        : {}),
+      algorithms,
       ...(options.hashAlgorithm ? { hashAlgorithm: options.hashAlgorithm } : {}),
       contentType: "application/majikid",
       timestamp: data.timestamp,
@@ -604,6 +650,13 @@ export class MajikUniversalIDV2 {
     this.#legacy = legacy;
     this.#artifact = artifact;
     this.#attestationVerified = true;
+  }
+
+  /** Preserve the signed identity profile when the identity is re-attested. */
+  #activeSignatureAlgorithms(): readonly KeyId[] | undefined {
+    return this.#artifact?.toJSON().signature.signatures.map(
+      (entry) => entry.alg as KeyId,
+    );
   }
 
   /**
@@ -995,7 +1048,7 @@ export class MajikUniversalIDV2 {
       private: {
         encrypted: true,
         ...(document.privateInfo !== undefined
-          ? { envelope: document.privateInfo as unknown as MajikEnvelopeJSON }
+          ? { envelope: document.privateInfo as unknown as MUIDPrivateInfoEnvelopeJSON }
           : {}),
       },
     };
@@ -1135,7 +1188,7 @@ export class MajikUniversalIDV2 {
       private: {
         encrypted: true as const,
         ...(document.privateInfo !== undefined
-          ? { envelope: document.privateInfo as unknown as MajikEnvelopeJSON }
+          ? { envelope: document.privateInfo as unknown as MUIDPrivateInfoEnvelopeJSON }
           : {}),
       },
     };
@@ -1533,7 +1586,7 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) throw new Error("Username updates on V1 identities use the V1 API");
     const next = await this.#cloneLegacy(key);
     next.username = username;
-    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
     this.#replaceState(next, artifact);
     return this;
@@ -1554,7 +1607,7 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this.#cloneLegacy(key);
     await next.addPublicKey(namespace, key, publicKey);
-    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
     this.#replaceState(next, artifact);
     return this;
@@ -1575,7 +1628,7 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this.#cloneLegacy(key);
     await next.updatePublicKey(namespace, key, publicKey);
-    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
     this.#replaceState(next, artifact);
     return this;
@@ -1591,7 +1644,7 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this.#cloneLegacy(key);
     await next.removePublicKey(namespace, key);
-    const artifact = await MajikUniversalIDV2.#createArtifact(next, key);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, key, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
     this.#replaceState(next, artifact);
     return this;
@@ -1615,7 +1668,7 @@ export class MajikUniversalIDV2 {
     if (!this.#artifact) throw new Error("Use the explicit V1 API for historical identities");
     const next = await this.#cloneLegacy();
     const result = await next.rotateKey(user, newKey, options);
-    const artifact = await MajikUniversalIDV2.#createArtifact(next, newKey);
+    const artifact = await MajikUniversalIDV2.#createArtifact(next, newKey, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
     this.#replaceState(next, artifact);
     return result;

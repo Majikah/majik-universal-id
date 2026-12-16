@@ -48,6 +48,8 @@ import {
   Gender,
 } from "./enums.js";
 import type { MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+import type { MUIDPrivateInfoEnvelopeJSON } from "./schema.js";
+import type { MUIDPrivateInfoEnvelopeJSON } from "./schema.js";
 
 import type {
   MajikID,
@@ -236,7 +238,7 @@ function compareByteArrays(a: Uint8Array, b: Uint8Array): number {
  * runtime-specific object serialization cannot alter the commitment.
  */
 export function computeMUIDPrivateInfoHash(
-  envelope?: MUIDPrivateInfoJSON,
+  envelope?: MUIDPrivateInfoEnvelopeJSON,
 ): SHA3_512Hash {
   const chunks: Uint8Array[] = [
     new TextEncoder().encode("majik-universal-id-private-info-v1:"),
@@ -247,8 +249,28 @@ export function computeMUIDPrivateInfoHash(
     return computeSHA3_512Bytes(concatCanonicalBytes(chunks));
   }
 
+  if ("format" in envelope) {
+    if (envelope.format !== "mjkmsg-v1") {
+      throw new TypeError("Unsupported MUID private-info envelope format");
+    }
+    const encoded = envelope.bytes;
+    if (
+      typeof encoded !== "string" ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)
+    ) {
+      throw new TypeError("MJKMSG V1 private-info bytes must be canonical padded Base64");
+    }
+    const bytes = base64ToBytes(encoded);
+    if (bytes.byteLength < 1 || bytes.byteLength > 64 * 1024 * 1024) {
+      throw new TypeError("MJKMSG V1 private-info bytes are empty or exceed the supported size");
+    }
+    chunks.push(new Uint8Array([2]));
+    appendLengthPrefixed(chunks, bytes);
+    return computeSHA3_512Bytes(concatCanonicalBytes(chunks));
+  }
+
   if (envelope.version !== 3) {
-    throw new TypeError("MUID v2 private information must use MajikEnvelope v3");
+    throw new TypeError("Unsupported legacy MUID private-info envelope version");
   }
 
   const envelopeRecord = envelope as unknown as Record<string, unknown>;
@@ -369,7 +391,7 @@ export function computeMUIDIdentityHashV2(
   user_id: string,
   timestamp: ISODateTime,
   signingKeySet: MUIDSigningKeyJSON,
-  privateInfo?: MUIDPrivateInfoJSON,
+  privateInfo?: MUIDPrivateInfoEnvelopeJSON,
 ): SHA3_512Hash {
   if (signingKeySet.version !== 1) {
     throw new TypeError("Unsupported MUID key-set schema version");
@@ -379,6 +401,7 @@ export function computeMUIDIdentityHashV2(
   }
   if (
     privateInfo &&
+    !("format" in privateInfo) &&
     privateInfo.fingerprint !== signingKeySet.fingerprint
   ) {
     throw new TypeError(

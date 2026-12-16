@@ -21,12 +21,18 @@ All notable changes to this project are documented here.
   codecs, domain reconstruction, and migration flows.
 - Expanded JSDoc coverage and a unified protocol specification.
 - A stable root orchestrator with explicit V1/V2 domain handlers and version-specific artifact handlers.
+- Four named Signature V2 identity profiles (Hybrid Standard, Hybrid Light,
+  PQ Hybrid Compact, and Maximum PQ), plus an explicit custom-algorithm mode.
+- New MUID V2 private-information writes using MJKMSG V1 with selectable
+  ML-KEM-512/768/1024 (ML-KEM-768 by default).
 
 ### Changed
 
 - Root MajikUniversalID and MajikUniversalIDMUID exports now refer to
   protocol V2.
 - New identities and V2 content/file operations use Majik Signature V2.
+- MUID V2 CBOR stores MJKMSG V1 private-info bytes as a native CBOR byte
+  string; the JSON projection uses a `mjkmsg-v1` discriminator and Base64.
 - V2 full JSON keeps a Signature V1 compatibility bridge while muid_v2
   is authoritative for the V2 key registry, encrypted private info, and
   identity attestation.
@@ -40,6 +46,8 @@ All notable changes to this project are documented here.
 - Loading a V1 record does not silently migrate or re-sign it.
 - V2 migration is explicit and cannot be completed from public-only key
   material.
+- Historical MUID V1 artifacts and earlier MUID V2 artifacts containing
+  MajikEnvelope V3 remain readable; MUID V1 wire validation remains V3-only.
 
 ### Release status
 

@@ -2,7 +2,7 @@
  * MUID v1 logical and CBOR-native protocol types.
  * These are independent of the MajikUniversalID domain class.
  */
-import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import type { MajikEnvelopeV3JSON } from "@majikah/majik-envelope";
 import type { KeyId } from "@majikah/majik-key";
 
 /**
@@ -53,7 +53,7 @@ export interface MUIDCompactSignatureJSON {
 }
 
 /** plaintext is deliberately excluded from an artifact's private-info envelope. */
-export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeJSON, "plaintext">;
+export type MUIDPrivateInfoJSON = Omit<MajikEnvelopeV3JSON, "plaintext">;
 
 /**
  * Logical JSON form of the MUID payload before conversion to CBOR-native byte strings.

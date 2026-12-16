@@ -6,10 +6,12 @@
  * transcript assembled here. The signature's embedded key subset must match
  * the MUID public-key registry.
  *
- * The encrypted private-info subdocument remains MajikEnvelope v3 in this
- * protocol revision. Its separately versioned codec is reused unchanged.
+ * Private information is versioned independently from the MUID domain
+ * protocol: historical V3 envelopes remain readable and new artifacts carry
+ * exact MJKMSG V1 bytes as a native CBOR byte string.
  */
 import { KeyId } from "@majikah/majik-key";
+import { MajikEnvelope } from "@majikah/majik-envelope";
 import {
   MajikHash,
   MajikSignatureRecordV2,
@@ -38,6 +40,8 @@ import type {
   MUIDV2PublicKeyEntryJSON,
   MUIDV2SigningKeyCBOR,
   MUIDV2SigningKeyJSON,
+  MUIDV2PrivateInfoCBOR,
+  MJKMSGV1PrivateInfoCBOR,
 } from "./types.js";
 import {
   envelopeFromCBOR,
@@ -45,6 +49,7 @@ import {
 } from "../v1/muid/cbor-wire.js";
 import { decodeMUIDCBOR, encodeMUIDCBOR } from "../v1/muid/cbor.js";
 import type { MUIDPrivateInfoJSON } from "../v1/muid/types.js";
+import type { MUIDPrivateInfoEnvelopeJSON, MJKMSGV1PrivateInfoJSON } from "../../core/schema.js";
 
 const REGISTERED_KEY_IDS = new Set<string>(Object.values(KeyId));
 const UTF8 = new TextEncoder();
@@ -485,29 +490,90 @@ export function signingKeyV2FromCBOR(input: unknown): MUIDV2SigningKeyJSON {
 }
 
 function validatePrivateInfo(
-  input: MUIDPrivateInfoJSON | undefined,
-  fingerprint: string,
-): ReturnType<typeof envelopeToCBOR> | undefined {
+  input: MUIDPrivateInfoEnvelopeJSON | undefined,
+  signingKey: MUIDV2SigningKeyCBOR,
+): MUIDV2PrivateInfoCBOR | undefined {
+  const fingerprint = bytesToBase64(signingKey.fingerprint);
+  const x25519Entry = signingKey.keys.find((entry) => entry.id === KeyId.X25519);
+  if (!x25519Entry) throw new TypeError("signingKey must contain classic:x25519");
+  const x25519PublicKey = bytesToBase64(x25519Entry.publicKey);
   if (input === undefined) return undefined;
   const record = asRecord(input, "privateInfo");
   if (record.plaintext !== undefined) {
     throw new TypeError("privateInfo must not contain plaintext");
   }
-  const envelope = envelopeToCBOR(input);
-  if (input.fingerprint !== fingerprint) {
+
+  if (record.format === "mjkmsg-v1") {
+    assertOnlyKeys(record, "privateInfo", ["format", "bytes"]);
+    if (typeof record.bytes !== "string") {
+      throw new TypeError("privateInfo.bytes must be canonical Base64 MJKMSG V1 bytes");
+    }
+    const bytes = bytesFromBase64(record.bytes, "privateInfo.bytes");
+    const envelope = MajikEnvelope.fromMJKMSG(bytes);
+    const addressedToIdentity = envelope.data.recipients.some((recipient) => {
+      const registeredKemKey = signingKey.keys.find((entry) => entry.id === recipient.kemKeyId);
+      return (
+        recipient.identityFingerprint === fingerprint &&
+        recipient.identityPublicKey === x25519PublicKey &&
+        bytesToBase64(recipient.keyAgreementPublicKey) === x25519PublicKey &&
+        !!registeredKemKey &&
+        equalBytes(sha256(registeredKemKey.publicKey), recipient.kemKeyFingerprint)
+      );
+    });
+    if (!addressedToIdentity) {
+      throw new TypeError("MJKMSG V1 privateInfo must include the identity's bound X25519 recipient");
+    }
+    return { format: "mjkmsg-v1", bytes };
+  }
+
+  const envelope = envelopeToCBOR(input as MUIDPrivateInfoJSON);
+  if ((input as MUIDPrivateInfoJSON).fingerprint !== fingerprint) {
     throw new TypeError("privateInfo.fingerprint must match signingKey.fingerprint");
   }
   return envelope;
 }
 
+function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  let difference = 0;
+  for (let index = 0; index < left.byteLength; index++) {
+    difference |= left[index]! ^ right[index]!;
+  }
+  return difference === 0;
+}
+
+function privateInfoFromCBOR(input: unknown): MUIDPrivateInfoEnvelopeJSON {
+  const record = asRecord(input, "privateInfo");
+  if (record.format === "mjkmsg-v1") {
+    assertOnlyKeys(record, "privateInfo", ["format", "bytes"]);
+    if (!(record.bytes instanceof Uint8Array) || record.bytes.byteLength === 0) {
+      throw new TypeError("MJKMSG V1 privateInfo.bytes must be a non-empty CBOR byte string");
+    }
+    const bytes = Uint8Array.from(record.bytes);
+    MajikEnvelope.fromMJKMSG(bytes);
+    return {
+      format: "mjkmsg-v1",
+      bytes: bytesToBase64(bytes),
+    } satisfies MJKMSGV1PrivateInfoJSON;
+  }
+  return envelopeFromCBOR(input);
+}
+
 function appendPrivateInfoTranscript(
   chunks: Uint8Array[],
-  input: ReturnType<typeof envelopeToCBOR> | undefined,
+  input: MUIDV2PrivateInfoCBOR | undefined,
 ): void {
   if (!input) {
     chunks.push(new Uint8Array([0]));
     return;
   }
+  if ("format" in input) {
+    // Distinct discriminator: old V3 transcripts retain their original bytes.
+    chunks.push(new Uint8Array([2]));
+    appendLengthPrefixed(chunks, input.bytes);
+    return;
+  }
+
   chunks.push(new Uint8Array([1]));
   appendUint32(chunks, input.version);
   appendLengthPrefixed(chunks, input.fingerprint);
@@ -562,8 +628,8 @@ export function buildMUIDV2IdentityTranscript(
   );
   const fingerprint = bytesToBase64(signingKey.fingerprint);
   const privateInfo = validatePrivateInfo(
-    record.privateInfo as MUIDPrivateInfoJSON | undefined,
-    fingerprint,
+    record.privateInfo as MUIDPrivateInfoEnvelopeJSON | undefined,
+    signingKey,
   );
 
   const chunks: Uint8Array[] = [TRANSCRIPT_DOMAIN];
@@ -666,9 +732,12 @@ export function muidV2DocumentToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
   const fingerprint = bytesToBase64(signingKey.fingerprint);
+  const x25519Entry = signingKey.keys.find((entry) => entry.id === KeyId.X25519);
+  if (!x25519Entry) throw new TypeError("signingKey must contain classic:x25519");
   const privateInfo = validatePrivateInfo(
-    record.privateInfo as MUIDPrivateInfoJSON | undefined,
+    record.privateInfo as MUIDPrivateInfoEnvelopeJSON | undefined,
     fingerprint,
+    bytesToBase64(x25519Entry.publicKey),
   );
   const transcript = buildMUIDV2IdentityTranscript({
     id,
@@ -686,7 +755,7 @@ export function muidV2DocumentToCBOR(
       })),
     },
     ...(record.privateInfo !== undefined
-      ? { privateInfo: record.privateInfo as MUIDPrivateInfoJSON }
+      ? { privateInfo: record.privateInfo as MUIDPrivateInfoEnvelopeJSON }
       : {}),
   });
   const signature = validateSignature(record.signature, signingKey, transcript);
@@ -751,7 +820,7 @@ export function muidV2DocumentFromCBOR(
     signingKey: signingKeyV2FromCBOR(record.signingKey),
     signature: signature.toJSON(),
     ...(record.privateInfo !== undefined
-      ? { privateInfo: envelopeFromCBOR(record.privateInfo) }
+      ? { privateInfo: privateInfoFromCBOR(record.privateInfo) }
       : {}),
   };
 

@@ -2,7 +2,7 @@
  * Conversion between MUID's logical JSON representation and CBOR-native
  * structures. Structural validation is separate from cryptographic trust.
  */
-import type { MajikEnvelopeJSON } from "@majikah/majik-envelope";
+import type { MajikEnvelopeV3JSON } from "@majikah/majik-envelope";
 import { KeyId } from "@majikah/majik-key";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
@@ -609,7 +609,7 @@ export function compactSignatureFromCBOR(
 // ─── MajikEnvelope v3 ────────────────────────────────────────────────────────
 
 function envelopePayloadToCBOR(
-  input: MajikEnvelopeJSON["payload"],
+  input: MajikEnvelopeV3JSON["payload"],
 ): MUIDEnvelopePayloadCBOR {
   const payload = asRecord(input, "private_info.payload");
   const iv = bytesFromBase64(
@@ -702,7 +702,7 @@ function envelopePayloadToCBOR(
   return { iv, ciphertext, keys } satisfies MUIDEnvelopeGroupPayloadCBOR;
 }
 
-function envelopePayloadFromCBOR(input: unknown): MajikEnvelopeJSON["payload"] {
+function envelopePayloadFromCBOR(input: unknown): MajikEnvelopeV3JSON["payload"] {
   const obj = asRecord(input, "private_info.payload");
   const hasSingle = obj.mlKemCipherText !== undefined;
   const hasGroup = obj.keys !== undefined;
@@ -798,7 +798,7 @@ function envelopePayloadFromCBOR(input: unknown): MajikEnvelopeJSON["payload"] {
  * @returns CBOR-native envelope with raw byte strings.
  */
 export function envelopeToCBOR(
-  envelope: MUIDPrivateInfoJSON | MajikEnvelopeJSON,
+  envelope: MUIDPrivateInfoJSON | MajikEnvelopeV3JSON,
 ): MUIDEnvelopeCBOR {
   const envelopeRecord = asRecord(envelope, "private_info");
   assertOnlyKeys(envelopeRecord, "private_info", [
@@ -825,7 +825,7 @@ export function envelopeToCBOR(
       MUID_FINGERPRINT_BYTES,
     ),
     payload: envelopePayloadToCBOR(
-      envelopeRecord.payload as MajikEnvelopeJSON["payload"],
+      envelopeRecord.payload as MajikEnvelopeV3JSON["payload"],
     ),
   };
 }

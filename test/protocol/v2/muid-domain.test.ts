@@ -153,6 +153,28 @@ function makeUser(): MajikUser {
 }
 
 describe("MajikUniversalID V2 domain integration", () => {
+  it("uses the explicit Hybrid Standard Signature V2 profile", async () => {
+    const key = await getTestKey();
+    const identity = await MajikUniversalID.create(makeUser(), key, {
+      account_id: "muid-v2-signature-profile-test",
+      signatureProfile: "hybrid-standard",
+    });
+    expect(
+      identity.protocolArtifact?.toJSON().signature.signatures.map((entry) => entry.alg),
+    ).toEqual([KeyId.ED25519, KeyId.ML_DSA_87]);
+  }, 120000);
+
+  it("requires explicit algorithms for the custom Signature V2 profile", async () => {
+    const key = await getTestKey();
+    await expect(
+      MajikUniversalID.create(makeUser(), key, {
+        account_id: "muid-v2-custom-profile-test",
+        signatureProfile: "custom",
+      }),
+    ).rejects.toThrow(/custom signature profile requires signatureAlgorithms/);
+  }, 120000);
+
+
   it("parses the checked-in legacy V1 database metadata and binary bundle", async () => {
     const bundle = makeSampleLegacyBundle();
     const identity = await MajikUniversalID.fromBundle(bundle);
