@@ -1,5 +1,8 @@
 import type { MUIDPrivateInfoEnvelopeJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
-export type { MJKMSGV1PrivateInfoJSON } from "../protocol/v1/muid/types.js";
+export type {
+  MJKMSGV1PrivateInfoJSON,
+  MUIDPrivateInfoEnvelopeJSON,
+} from "../protocol/v1/muid/types.js";
 /**
  * src/core/schema.ts
  *

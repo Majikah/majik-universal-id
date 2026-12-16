@@ -3742,7 +3742,9 @@ export class MajikUniversalID {
           // Identity-v2 records resolve the selected KEM from the signed key registry.
           const selectedKem = keySet?.keys.find((entry) => entry.id === parsed.kemKeyId);
           const legacyKemPublicKey =
-            !keySet && parsed.kemKeyId === KeyId.ML_KEM_768
+            !keySet &&
+            parsed.kemKeyId === KeyId.ML_KEM_768 &&
+            typeof signingKey.ml_kem_public_key === "string"
               ? signingKey.ml_kem_public_key
               : undefined;
           const kemPublicKey = selectedKem?.publicKey ?? legacyKemPublicKey;
