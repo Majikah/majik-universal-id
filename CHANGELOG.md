@@ -46,8 +46,8 @@ All notable changes to this project are documented here.
 - Loading a V1 record does not silently migrate or re-sign it.
 - V2 migration is explicit and cannot be completed from public-only key
   material.
-- Historical MUID V1 artifacts and earlier MUID V2 artifacts containing
-  MajikEnvelope V3 remain readable; MUID V1 wire validation remains V3-only.
+- Historical MUID V1 and V2 artifacts containing MajikEnvelope V3 remain
+  readable; both container generations can carry the tagged MJKMSG V1 subdocument.
 
 ### Release status
 

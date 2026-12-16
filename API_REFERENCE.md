@@ -45,9 +45,9 @@ New MUID V2 identities store private information as:
 
 The V2 CBOR payload stores `bytes` as a native CBOR byte string. The MJKMSG
 recipient must bind to the identity's registered X25519 key and selected KEM
-public-key fingerprint. Historical MUID V1 artifacts and earlier MUID V2
-artifacts containing MajikEnvelope V3 private information remain readable.
-The MUID V1 wire codec remains restricted to its historical V3 schema.
+public-key fingerprint. Historical MUID V1 and V2 artifacts containing MajikEnvelope V3 private
+information remain readable. Both MUID container generations can carry the
+tagged MJKMSG V1 subdocument; their outer protocol versions remain unchanged.
 
 ## Domain identity
 

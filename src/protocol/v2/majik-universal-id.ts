@@ -525,7 +525,7 @@ export class MajikUniversalIDV2 {
       createdAt: data.timestamp,
     };
     const privateInfo = data.metadata.private.envelope as
-      | import("../v1/muid/types.js").MUIDPrivateInfoJSON
+      | import("../v1/muid/types.js").MUIDPrivateInfoEnvelopeJSON
       | undefined;
     const transcript = buildMUIDV2IdentityTranscript({
       ...claims,

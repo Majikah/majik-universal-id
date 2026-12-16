@@ -1,4 +1,5 @@
-import type { MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+import type { MUIDPrivateInfoEnvelopeJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+export type { MJKMSGV1PrivateInfoJSON } from "../protocol/v1/muid/types.js";
 /**
  * src/core/schema.ts
  *
@@ -477,24 +478,6 @@ export interface PrivatePersonalInfo {
  *
  * The `encrypted` discriminant allows TypeScript to narrow the union.
  */
-/**
- * Versioned private-info envelope written by current MUID V2 identities.
- * The bytes are the exact canonical native MJKMSG V1 representation encoded
- * as padded Base64 for JSON persistence. CBOR persistence stores raw bytes.
- */
-export interface MJKMSGV1PrivateInfoJSON {
-  readonly format: "mjkmsg-v1";
-  readonly bytes: string;
-}
-
-/**
- * Private-info envelope formats accepted by the version-aware identity facade.
- * Historical MUID V1 and early MUID V2 artifacts continue to use MajikEnvelope V3.
- */
-export type MUIDPrivateInfoEnvelopeJSON =
-  | import("@majikah/majik-envelope").MajikEnvelopeV3JSON
-  | MJKMSGV1PrivateInfoJSON;
-
 export interface EncryptedPrivateInfo {
   readonly encrypted: true;
   /**

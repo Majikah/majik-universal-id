@@ -2,12 +2,14 @@
  * Conversion between MUID's logical JSON representation and CBOR-native
  * structures. Structural validation is separate from cryptographic trust.
  */
+import { MajikEnvelope, computeMJKMSGV1KemPublicKeyFingerprint } from "@majikah/majik-envelope";
 import type { MajikEnvelopeV3JSON } from "@majikah/majik-envelope";
 import { KeyId } from "@majikah/majik-key";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
   MAX_MUID_CIPHERTEXT_BYTES,
   MAX_MUID_ENVELOPE_RECIPIENTS,
+  MAX_MUID_PAYLOAD_BYTES,
   MAX_MUID_KEYS,
   MAX_MUID_KEY_ID_CHARS,
   MAX_MUID_PUBLIC_KEY_BYTES,
@@ -37,6 +39,9 @@ import type {
   MUIDEnvelopePayloadCBOR,
   MUIDEnvelopeSinglePayloadCBOR,
   MUIDPrivateInfoJSON,
+  MUIDPrivateInfoEnvelopeJSON,
+  MUIDPrivateInfoCBOR,
+  MJKMSGV1PrivateInfoJSON,
   MUIDPublicKeyEntryCBOR,
   MUIDPublicKeyEntryJSON,
   MUIDSigningKeyCBOR,
@@ -858,6 +863,94 @@ export function envelopeFromCBOR(input: unknown): MUIDPrivateInfoJSON {
   return result;
 }
 
+function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  let difference = 0;
+  for (let index = 0; index < left.byteLength; index++) {
+    difference |= left[index]! ^ right[index]!;
+  }
+  return difference === 0;
+}
+
+/** Convert versioned private-info JSON into its CBOR-native representation. */
+function privateInfoToCBOR(
+  input: MUIDPrivateInfoEnvelopeJSON,
+  signingKey: MUIDSigningKeyJSON,
+): MUIDPrivateInfoCBOR {
+  if ("format" in input) {
+    const record = asRecord(input, "private_info");
+    assertOnlyKeys(record, "private_info", ["format", "bytes"]);
+    if (record.format !== "mjkmsg-v1") {
+      throw new TypeError("private_info.format must be mjkmsg-v1");
+    }
+    const bytes = bytesFromBase64(
+      record.bytes,
+      "private_info.bytes",
+      undefined,
+      undefined,
+      MAX_MUID_PAYLOAD_BYTES,
+    );
+    const envelope = MajikEnvelope.fromMJKMSG(bytes);
+    const x25519 = signingKey.keys.find((entry) => entry.id === KeyId.X25519);
+    const kem = signingKey.keys.find((entry) => entry.id === envelope.kemKeyId);
+    if (!x25519 || !kem) {
+      throw new TypeError("MJKMSG V1 private_info requires registered X25519 and KEM keys");
+    }
+    const x25519Bytes = bytesFromBase64(
+      x25519.publicKey,
+      "signing_key.keys[classic:x25519].publicKey",
+      MUID_X25519_PUBLIC_KEY_BYTES,
+    );
+    const kemPublicKey = bytesFromBase64(
+      kem.publicKey,
+      "signing_key.keys[selectedKem].publicKey",
+    );
+    const kemFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
+      publicKey: kemPublicKey,
+      keyId: envelope.kemKeyId,
+      suiteId: envelope.suiteId,
+    });
+    const addressedToIdentity = envelope.data.recipients.some((recipient) =>
+      recipient.identityFingerprint === signingKey.fingerprint &&
+      recipient.identityPublicKey === x25519.publicKey &&
+      equalBytes(recipient.keyAgreementPublicKey, x25519Bytes) &&
+      equalBytes(recipient.kemKeyFingerprint, kemFingerprint),
+    );
+    if (!addressedToIdentity) {
+      throw new TypeError("MJKMSG V1 private_info recipient does not match signing_key");
+    }
+    return { format: "mjkmsg-v1", bytes };
+  }
+
+  const envelope = envelopeToCBOR(input as MUIDPrivateInfoJSON);
+  if ((input as MUIDPrivateInfoJSON).fingerprint !== signingKey.fingerprint) {
+    throw new TypeError("private_info.fingerprint must match signing_key.fingerprint");
+  }
+  return envelope;
+}
+
+/** Convert CBOR private-info into its version-aware JSON wrapper. */
+function privateInfoFromCBOR(input: unknown): MUIDPrivateInfoEnvelopeJSON {
+  const record = asRecord(input, "private_info");
+  if (record.format === "mjkmsg-v1") {
+    assertOnlyKeys(record, "private_info", ["format", "bytes"]);
+    if (
+      !(record.bytes instanceof Uint8Array) ||
+      record.bytes.byteLength === 0 ||
+      record.bytes.byteLength > MAX_MUID_PAYLOAD_BYTES
+    ) {
+      throw new TypeError("MJKMSG V1 private_info.bytes must be a bounded non-empty CBOR byte string");
+    }
+    const bytes = Uint8Array.from(record.bytes);
+    MajikEnvelope.fromMJKMSG(bytes);
+    return {
+      format: "mjkmsg-v1",
+      bytes: bytesToBase64(bytes),
+    } satisfies MJKMSGV1PrivateInfoJSON;
+  }
+  return envelopeFromCBOR(input);
+}
+
 // ─── Complete document ──────────────────────────────────────────────────────
 
 /**
@@ -904,19 +997,12 @@ export function muidDocumentToCBOR(
     );
   }
 
-  let private_info: MUIDEnvelopeCBOR | undefined;
+  let private_info: MUIDPrivateInfoCBOR | undefined;
   if (documentRecord.private_info !== undefined) {
-    private_info = envelopeToCBOR(
-      documentRecord.private_info as MUIDPrivateInfoJSON,
+    private_info = privateInfoToCBOR(
+      documentRecord.private_info as MUIDPrivateInfoEnvelopeJSON,
+      documentRecord.signing_key as MUIDSigningKeyJSON,
     );
-    if (
-      (documentRecord.private_info as Record<string, unknown>).fingerprint !==
-      signingKeyRecord.fingerprint
-    ) {
-      throw new TypeError(
-        "private_info.fingerprint must match signing_key.fingerprint",
-      );
-    }
   }
 
   return {
@@ -953,7 +1039,7 @@ export function muidDocumentFromCBOR(
     signing_key: signingKeyFromCBOR(obj.signing_key),
     signature: compactSignatureFromCBOR(obj.signature),
     ...(obj.private_info !== undefined
-      ? { private_info: envelopeFromCBOR(obj.private_info) }
+      ? { private_info: privateInfoFromCBOR(obj.private_info) }
       : {}),
   };
 

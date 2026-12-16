@@ -29,7 +29,7 @@ MUID versions several layers independently:
 | Historical `identity_version` | 1 or 2 | 2 in new V2 identities | Legacy domain hash profile; not the protocol number |
 | Key-set schema | 1 | 2 | Namespaced public-key registry schema |
 | Majik Signature | V1 | V2 | Identity attestation and content-signature record format |
-| Private-info envelope | MajikEnvelope V3 | MJKMSG V1 for new writes; V3 read compatibility | Independently versioned encrypted subdocument |
+| Private-info envelope | MajikEnvelope V3 historically; MJKMSG V1 for current writes | MJKMSG V1 for new writes; V3 read compatibility | Independently versioned encrypted subdocument |
 | Private-info KEM | ML-KEM-768 | ML-KEM-512/768/1024; default 768 | KEM selected independently from Signature V2 algorithms |
 
 ### 1.1 V1 and V2 at a glance
@@ -46,7 +46,7 @@ MUID versions several layers independently:
 | Attestation commitment | Historical identity hash and V1 signed-field profile | Canonical domain-separated identity transcript |
 | Hash selection | Historical V1 identity hash profiles | Registered MajikHash algorithm is recorded in Signature V2 |
 | Content/file signatures | Signature V1 semantics | Signature V2 semantics for V2 identities |
-| Encrypted private info | MajikEnvelope v3 (frozen) | MJKMSG V1 (new); MajikEnvelope v3 (legacy read) |
+| Encrypted private info | MJKMSG V1 (new); MajikEnvelope v3 (legacy read) | MJKMSG V1 (new); MajikEnvelope v3 (legacy read) |
 | Private-info KEM | ML-KEM-768 | ML-KEM-512/768/1024 (default 768) |
 | Persistence | Legacy JSON and version-1 split bundle | Full compatibility JSON plus authoritative V2 artifact, or version-2 split bundle |
 | Migration | Source format | Explicitly migrated using matching unlocked private key |
@@ -249,7 +249,7 @@ is absent. Re-attestation MUST preserve the active signer algorithm list.
 
 ### 4.3 V2 private-info representation
 
-New MUID V2 full JSON represents MJKMSG V1 private information as:
+New MUID V1 and MUID V2 full JSON represent MJKMSG V1 private information as:
 
 ~~~typescript
 {
@@ -273,9 +273,11 @@ The private-info KEM is selected with `privateInfoKemKeyId`: ML-KEM-512,
 ML-KEM-768, or ML-KEM-1024. ML-KEM-768 is the default. This selection is
 independent of the Signature V2 identity profile.
 
-Historical V2 private-info values containing MajikEnvelope V3 remain
-readable and are preserved in their original representation. MUID V1 artifacts
-remain restricted to their historical MajikEnvelope V3 schema.
+Historical MUID V1 and V2 private-info values containing MajikEnvelope V3
+remain readable and are preserved in their original representation. The
+outer MUID container version is independent of the private-info envelope
+version; adding MJKMSG V1 does not change the MUID V1 or V2 header/payload
+version.
 
 ## 5. Canonical V2 identity transcript
 
@@ -318,8 +320,9 @@ is an integrity error and MUST be rejected before signature verification.
 
 ## 6. Encrypted private information
 
-MUID V1 private-info remains the historical MajikEnvelope V3 structure
-using ML-KEM-768. New MUID V2 identities write MJKMSG V1, which supports
+MUID V1 artifacts historically carried MajikEnvelope V3 private-info and
+continue to read it unchanged. Current identities use MJKMSG V1 in both
+MUID container generations. MJKMSG V1 supports
 ML-KEM-512, ML-KEM-768, or ML-KEM-1024 and uses X25519 key agreement,
 HKDF-SHA-256, and AES-256-GCM as defined by the MJKMSG V1 specification.
 ML-KEM-768 is the default.
@@ -331,10 +334,11 @@ key-set fingerprint and X25519 entry. The recipient's KEM public-key
 fingerprint MUST match SHA-256 of the registered KEM public key. The
 recipient key-agreement public key MUST match the registered X25519 key.
 
-Historical MUID V2 artifacts that contain a MajikEnvelope V3 private-info
-value remain readable. Their transcript is reconstructed using the original
-V3 marker and field encoding; they are not silently rewritten to MJKMSG V1.
-MUID V1 remains restricted to its historical V3 artifact schema.
+Historical MUID V1 and V2 artifacts that contain a MajikEnvelope V3
+private-info value remain readable. The V2 identity transcript is reconstructed
+using the original V3 marker and field encoding; old envelopes are not silently
+rewritten to MJKMSG V1. A MJKMSG V1 wrapper is encoded as a tagged private-info
+map with exact native bytes in CBOR for either outer container generation.
 
 Decrypted profile data is memory-only and is never included in a persisted
 JSON projection, compact projection, or binary artifact.

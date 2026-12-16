@@ -61,7 +61,7 @@ The package retains an explicit V1 compatibility API for historical identities, 
 - **Cryptographic identity binding.** A MajikUniversalID binds a MajikUser account to a MajikKey public-key identity and account scope.
 - **Algorithm-agile identity attestation.** Protocol V2 uses Majik Signature V2 and MajikHash; the default signing profile is hybrid Ed25519 + ML-DSA-87, with the profile and hash explicitly recorded.
 - **Versioned public-key sets.** A namespaced key set records the classic and post-quantum public keys associated with the identity.
-- **Encrypted private information.** New MUID V2 identities write MJKMSG V1 envelopes using ML-KEM-768 by default, with ML-KEM-512/768/1024 selectable. Historical MajikEnvelope V3 envelopes remain readable. Decrypted values are memory-only and excluded from persisted representations.
+- **Encrypted private information.** New MUID V2 identities write MJKMSG V1 envelopes using ML-KEM-768 by default, with ML-KEM-512/768/1024 selectable. Historical MajikEnvelope V3 envelopes remain readable in both MUID container generations. Decrypted values are memory-only and excluded from persisted representations.
 - **Compact persistence.** Store a small queryable JSON projection in the database and the accompanying `.muid` artifact in private object storage.
 - **Portable binary format.** A fixed header and CBOR payload encode cryptographic values as byte strings instead of Base64 text.
 - **Compatibility.** V1 identities and Signature V1 records remain loadable through the version-aware facade and the explicit `/v1` API.

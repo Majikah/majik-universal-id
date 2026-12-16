@@ -85,7 +85,7 @@ import type {
   RotationAuthorizedVia,
   RotationReason,
 } from "../../core/schema.js";
-import type { MUIDCompactSignatureJSON, MUIDFileLike, MUIDPrivateInfoJSON, MUIDPublicKey, MUIDPublicKeyEntryJSON, MUIDSigningKeyJSON } from "./muid/types.js";
+import type { MUIDCompactSignatureJSON, MUIDFileLike, MUIDPrivateInfoJSON, MUIDPrivateInfoEnvelopeJSON, MUIDPublicKey, MUIDPublicKeyEntryJSON, MUIDSigningKeyJSON } from "./muid/types.js";
 import { envelopeToCBOR, signingKeyToCBOR } from "./muid/cbor-wire.js";
 import {
   MAX_MUID_IDENTITY_FIELD_CHARS,
@@ -1052,18 +1052,13 @@ export class MajikUniversalID {
     };
 
     const envelope = this.#metadata.private.envelope;
-    if (envelope && isMJKMSGV1PrivateInfo(envelope)) {
-      throw new MajikUniversalIDIntegrityError(
-        "MJKMSG V1 private-info envelopes must be stored in a MUID V2 artifact; MUID V1 is a read-compatibility format.",
-      );
-    }
     return MajikUniversalIDMUID.fromDocument({
       version: 1,
       id: this.#id,
       signing_key: signingKeySet,
       signature: compactSignature,
       ...(envelope
-        ? { private_info: envelope as MUIDPrivateInfoJSON }
+        ? { private_info: envelope as MUIDPrivateInfoEnvelopeJSON }
         : {}),
     });
   }
@@ -1399,7 +1394,7 @@ export class MajikUniversalID {
           ...(document.private_info
             ? {
                 envelope:
-                  document.private_info as MUIDPrivateInfoJSON,
+                  document.private_info as MUIDPrivateInfoEnvelopeJSON,
               }
             : {}),
         },
@@ -2993,7 +2988,7 @@ export class MajikUniversalID {
       this.#user_id,
       this.#timestamp,
       nextKeySet,
-      this.#metadata.private.envelope as MUIDPrivateInfoJSON | undefined,
+      this.#metadata.private.envelope as MUIDPrivateInfoEnvelopeJSON | undefined,
     );
     const signedAt = now();
     const canonicalPayload = JSON.stringify({
@@ -3738,26 +3733,39 @@ export class MajikUniversalID {
       }
       try {
         if (isMJKMSGV1PrivateInfo(envelope)) {
-          if (d.identity_version !== 2) {
-            throw new TypeError("MJKMSG V1 private info requires identity_version 2");
-          }
           const parsed = parseMJKMSGV1PrivateInfo(envelope);
-          const keySet = d.signing_key_set as MUIDSigningKeyJSON | undefined;
-          const boundRecipient = parsed.data.recipients.some((recipient) =>
-            recipient.identityFingerprint === signingKey.fingerprint &&
-            recipient.identityPublicKey === signingKey.x25519_public_key &&
-            bytesToBase64(recipient.keyAgreementPublicKey) === signingKey.x25519_public_key &&
-            !!keySet?.keys.some((entry) =>
-              entry.id === parsed.kemKeyId &&
-              bytesToBase64(computeMJKMSGV1KemPublicKeyFingerprint({
-                publicKey: base64ToBytes(entry.publicKey),
+          const identityVersion = d.identity_version ?? 1;
+          const keySet = d.identity_version === 2
+            ? d.signing_key_set as MUIDSigningKeyJSON | undefined
+            : undefined;
+          // Legacy identity-v1 JSON has only the fixed ML-KEM-768 key bundle.
+          // Identity-v2 records resolve the selected KEM from the signed key registry.
+          const selectedKem = keySet?.keys.find((entry) => entry.id === parsed.kemKeyId);
+          const legacyKemPublicKey =
+            !keySet && parsed.kemKeyId === KeyId.ML_KEM_768
+              ? signingKey.ml_kem_public_key
+              : undefined;
+          const kemPublicKey = selectedKem?.publicKey ?? legacyKemPublicKey;
+          const expectedKemFingerprint = kemPublicKey
+            ? computeMJKMSGV1KemPublicKeyFingerprint({
+                publicKey: base64ToBytes(kemPublicKey),
                 keyId: parsed.kemKeyId,
                 suiteId: parsed.suiteId,
-              })) === bytesToBase64(recipient.kemKeyFingerprint),
-            ),
-          );
+              })
+            : undefined;
+          const boundRecipient = expectedKemFingerprint !== undefined &&
+            parsed.data.recipients.some((recipient) =>
+              recipient.identityFingerprint === signingKey.fingerprint &&
+              recipient.identityPublicKey === signingKey.x25519_public_key &&
+              bytesToBase64(recipient.keyAgreementPublicKey) === signingKey.x25519_public_key &&
+              bytesToBase64(expectedKemFingerprint) === bytesToBase64(recipient.kemKeyFingerprint),
+            );
           if (!boundRecipient) {
-            throw new TypeError("MJKMSG V1 private-info recipient does not match signing_key");
+            throw new TypeError(
+              identityVersion === 1
+                ? "Legacy MJKMSG V1 private info must use the registered ML-KEM-768 and X25519 key material"
+                : "MJKMSG V1 private-info recipient does not match signing_key_set",
+            );
           }
         } else {
           const normalizedEnvelope = envelopeToCBOR(

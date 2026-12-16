@@ -29,6 +29,10 @@ export type {
   MUIDPublicKeyEntryJSON,
   MUIDCompactSignatureJSON,
   MUIDPrivateInfoJSON,
+  MUIDPrivateInfoEnvelopeJSON,
+  MJKMSGV1PrivateInfoJSON,
+  MJKMSGV1PrivateInfoCBOR,
+  MUIDPrivateInfoCBOR,
 } from "./protocol/v1/muid/types.js";
 
 // Latest protocol implementation. The unsuffixed root identity name is the
