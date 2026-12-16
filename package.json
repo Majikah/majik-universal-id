@@ -77,9 +77,9 @@
     "test:v2": "vitest run test/protocol/v2"
   },
   "dependencies": {
-    "@majikah/majik-envelope": "^0.3.0",
+    "@majikah/majik-envelope": "^1.0.0",
     "@majikah/majik-key": "^1.4.0",
-    "@majikah/majik-signature": "^2.2.0",
+    "@majikah/majik-signature": "^2.3.0",
     "@noble/hashes": "^2.5.0",
     "@thezelijah/majik-user": "^1.1.0",
     "cbor-x": "^1.6.9"
