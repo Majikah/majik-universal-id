@@ -46,8 +46,6 @@ export type { DiditMapperResult } from "./didit/schema.js";
 export interface CreateUniversalIDOptions {
   /** KEM used for newly written MJKMSG V1 private-info envelopes. Defaults to ML-KEM-768. */
   privateInfoKemKeyId?: KeyId;
-  /** KEM used for new private-info envelopes; defaults to ML-KEM-768. */
-  privateInfoKemKeyId?: KeyId;
   /** account_id of the Majikah tenant. Required. */
   account_id: string;
   /** Preferred locale e.g. "en-PH". Defaults to "en-PH". */
@@ -270,8 +268,6 @@ export interface DecryptPrivateResult {
  */
 export interface SharePrivateOptions {
   /** Optional KEM override for MJKMSG V1 sharing; otherwise retain the envelope profile. */
-  kemKeyId?: KeyId;
-  /** Optional KEM override for shared private-info envelopes; defaults to the stored envelope profile. */
   kemKeyId?: KeyId;
   /**
    * The MajikKey instances of the recipients who should be able to decrypt.

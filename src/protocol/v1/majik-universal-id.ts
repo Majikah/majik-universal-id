@@ -42,6 +42,7 @@ import type {
 } from "@majikah/majik-signature";
 import { KeyId, getAlgorithm, type MajikKey } from "@majikah/majik-key";
 import { base64ToUint8Array, type MajikUser } from "@thezelijah/majik-user";
+import type { MajikRecipient } from "@majikah/majik-envelope";
 import {
   decryptPrivateInfo,
   encryptPrivateInfoV1,
@@ -3746,7 +3747,7 @@ export class MajikUniversalID {
             recipient.identityPublicKey === signingKey.x25519_public_key &&
             bytesToBase64(recipient.keyAgreementPublicKey) === signingKey.x25519_public_key &&
             !!keySet?.keys.some((entry) =>
-              entry.id === recipient.kemKeyId &&
+              entry.id === parsed.kemKeyId &&
               bytesToBase64(sha256(base64ToBytes(entry.publicKey))) ===
                 bytesToBase64(recipient.kemKeyFingerprint),
             ),

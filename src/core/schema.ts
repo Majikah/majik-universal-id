@@ -489,22 +489,8 @@ export interface MJKMSGV1PrivateInfoJSON {
 
 /**
  * Private-info envelope formats accepted by the version-aware identity facade.
- * Historical MUID V1 and early MUID V2 artifacts continue to use MJKMSG V3.
+ * Historical MUID V1 and early MUID V2 artifacts continue to use MajikEnvelope V3.
  */
-export type MUIDPrivateInfoEnvelopeJSON =
-  | import("@majikah/majik-envelope").MajikEnvelopeV3JSON
-  | MJKMSGV1PrivateInfoJSON;
-
-/**
- * Current MUID V2 private-information storage wrapper. The bytes field contains
- * the exact canonical native MJKMSG V1 representation encoded as Base64 in JSON.
- */
-export interface MJKMSGV1PrivateInfoJSON {
-  readonly format: "mjkmsg-v1";
-  readonly bytes: string;
-}
-
-/** Version-aware formats accepted by the identity facade. */
 export type MUIDPrivateInfoEnvelopeJSON =
   | import("@majikah/majik-envelope").MajikEnvelopeV3JSON
   | MJKMSGV1PrivateInfoJSON;

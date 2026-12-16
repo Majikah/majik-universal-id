@@ -510,16 +510,16 @@ function validatePrivateInfo(
     }
     const bytes = bytesFromBase64(record.bytes, "privateInfo.bytes");
     const envelope = MajikEnvelope.fromMJKMSG(bytes);
-    const addressedToIdentity = envelope.data.recipients.some((recipient) => {
-      const registeredKemKey = signingKey.keys.find((entry) => entry.id === recipient.kemKeyId);
-      return (
-        recipient.identityFingerprint === fingerprint &&
-        recipient.identityPublicKey === x25519PublicKey &&
-        bytesToBase64(recipient.keyAgreementPublicKey) === x25519PublicKey &&
-        !!registeredKemKey &&
-        equalBytes(sha256(registeredKemKey.publicKey), recipient.kemKeyFingerprint)
-      );
-    });
+    const registeredKemKey = signingKey.keys.find(
+      (entry) => entry.id === envelope.kemKeyId,
+    );
+    const addressedToIdentity = envelope.data.recipients.some((recipient) =>
+      recipient.identityFingerprint === fingerprint &&
+      recipient.identityPublicKey === x25519PublicKey &&
+      bytesToBase64(recipient.keyAgreementPublicKey) === x25519PublicKey &&
+      !!registeredKemKey &&
+      equalBytes(sha256(registeredKemKey.publicKey), recipient.kemKeyFingerprint),
+    );
     if (!addressedToIdentity) {
       throw new TypeError("MJKMSG V1 privateInfo must include the identity's bound X25519 recipient");
     }
@@ -731,13 +731,9 @@ export function muidV2DocumentToCBOR(
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
-  const fingerprint = bytesToBase64(signingKey.fingerprint);
-  const x25519Entry = signingKey.keys.find((entry) => entry.id === KeyId.X25519);
-  if (!x25519Entry) throw new TypeError("signingKey must contain classic:x25519");
   const privateInfo = validatePrivateInfo(
     record.privateInfo as MUIDPrivateInfoEnvelopeJSON | undefined,
-    fingerprint,
-    bytesToBase64(x25519Entry.publicKey),
+    signingKey,
   );
   const transcript = buildMUIDV2IdentityTranscript({
     id,

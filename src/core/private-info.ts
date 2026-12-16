@@ -109,7 +109,6 @@ async function decryptMJKMSGV1(envelope: MajikEnvelope, key: MajikKey): Promise<
   const recipient = envelope.data.recipients.find((entry) =>
     entry.identityFingerprint === expected.identityFingerprint &&
     entry.identityPublicKey === expected.identityPublicKey &&
-    entry.kemKeyId === kemKeyId &&
     entry.kemKeyFingerprint.every((byte, index) => byte === expectedKemFingerprint[index]) &&
     entry.keyAgreementPublicKey.every((byte, index) => byte === expected.keyAgreementPublicKey[index]),
   );

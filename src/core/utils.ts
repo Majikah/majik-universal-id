@@ -49,7 +49,6 @@ import {
 } from "./enums.js";
 import type { MUIDPrivateInfoJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
 import type { MUIDPrivateInfoEnvelopeJSON } from "./schema.js";
-import type { MUIDPrivateInfoEnvelopeJSON } from "./schema.js";
 
 import type {
   MajikID,
