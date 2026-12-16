@@ -731,6 +731,7 @@ export function muidV2DocumentToCBOR(
   const signingKey = signingKeyV2ToCBOR(
     record.signingKey as MUIDV2SigningKeyJSON,
   );
+  const fingerprint = bytesToBase64(signingKey.fingerprint);
   const privateInfo = validatePrivateInfo(
     record.privateInfo as MUIDPrivateInfoEnvelopeJSON | undefined,
     signingKey,
