@@ -1,4 +1,5 @@
 import type { MUIDPrivateInfoEnvelopeJSON, MUIDSigningKeyJSON } from "../protocol/v1/muid/types.js";
+import type { KeyId } from "@majikah/majik-key";
 export type {
   MJKMSGV1PrivateInfoJSON,
   MUIDPrivateInfoEnvelopeJSON,
@@ -399,6 +400,20 @@ export interface DiditVerification {
 // ─────────────────────────────────────────────
 
 /**
+ * Detached, public-safe projection of an identity signing-key registry.
+ *
+ * The registry is copied from a reconstructed and attestation-verified MUID
+ * artifact. Public keys are intentionally exposed; private key material and
+ * encrypted private information are never included.
+ */
+export interface MUIDPublicSigningKeySetJSON {
+  version: 1 | 2;
+  fingerprint: MajikKeyFingerprint;
+  keysVersion: number;
+  keys: Array<{ id: KeyId; publicKey: Base64 }>;
+}
+
+/**
  * Public-facing identity profile fields that may be exposed subject to application policy.
  */
 export interface PublicProfile {
@@ -672,7 +687,9 @@ export type MajikIDPublicView = Pick<
   tier: IDTier;
   status: IDStatus;
   display_name: string;
-  /** Public key material needed to verify any content signed by this identity */
+  /** Algorithm-indexed public key registry for V1/V2 verification. Optional on pre-registry legacy views. */
+  signing_key_set?: MUIDPublicSigningKeySetJSON;
+  /** Public key material needed to verify legacy V1 signatures and older clients. */
   signing_key: Pick<
     MajikKeyPublicBundle,
     | "fingerprint"
@@ -776,6 +793,11 @@ export interface KeyGenerationRecord {
   reason?: RotationReason;
   authorized_via?: RotationAuthorizedVia;
   rotation_certificate?: unknown; // MajikSignatureJSON — typed loosely here to avoid a schema.ts → majik-signature dependency
+  /**
+   * Trusted algorithm-indexed public keys for this generation. Absent on
+   * historical rows created before the MUID V2 registry was persisted.
+   */
+  signing_key_set?: MUIDPublicSigningKeySetJSON;
 }
 
 /**
