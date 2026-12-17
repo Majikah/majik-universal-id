@@ -469,4 +469,30 @@ describe("MajikUniversalID V2 domain integration", () => {
       /metadata.private to encrypted: true/,
     );
   }, 120000);
+
+  it("exposes the attested V2 key registry and carries it into rotation history", async () => {
+    const user = makeUser();
+    const originalKey = await getTestKey();
+    const replacementKey = await getTestKey();
+    const identity = await MajikUniversalID.create(user, originalKey, {
+      account_id: "muid-v2-public-key-history-account",
+    });
+
+    const initialRegistry = identity.protocolArtifact!.toJSON().signingKey;
+    expect(identity.toPublicView().signing_key_set).toEqual(initialRegistry);
+
+    const rotation = await identity.rotateKey(user, replacementKey, {
+      reason: "voluntary",
+    });
+    const rotatedRegistry = identity.protocolArtifact!.toJSON().signingKey;
+
+    expect(rotation.newGeneration.signing_key_set).toEqual(rotatedRegistry);
+    expect(identity.toPublicView().signing_key_set).toEqual(rotatedRegistry);
+    expect(rotation.newGeneration.signing_key_set?.fingerprint).toBe(
+      rotation.newGeneration.fingerprint,
+    );
+    expect(rotation.newGeneration.signing_key_set?.keys).toEqual(
+      expect.arrayContaining(rotatedRegistry.keys),
+    );
+  }, 120000);
 });
