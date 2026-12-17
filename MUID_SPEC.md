@@ -544,3 +544,42 @@ Root aliases `MajikUniversalIDV1`, `MajikUniversalIDV2`,
 `MajikUniversalIDMUIDV1`, and `MajikUniversalIDMUIDV2` remain available.
 Versioned entry points export the concrete protocol classes without changing
 their wire semantics.
+
+
+## 12. Public key-generation ledger (application-level)
+
+The key-generation ledger is an application persistence contract; it is not
+embedded in the MUID binary artifact. Each generation record retains its
+fingerprint, lifecycle status, activation/deactivation window, and the
+commitment used by the applicable identity implementation.
+
+New MUID V2 generation records SHOULD also persist
+`signing_key_set` with this JSON shape:
+
+```ts
+{
+  version: 2,
+  fingerprint: string,
+  keysVersion: number,
+  keys: Array<{ id: KeyId; publicKey: string }>
+}
+```
+
+The registry MUST be copied from a successfully reconstructed MUID V2
+artifact whose identity attestation has been verified. The generation
+fingerprint MUST equal the registry fingerprint. The key entries MUST be the
+complete algorithm-indexed public registry from that generation, not merely
+the algorithms selected by one signature. Private keys, encrypted private
+information, and decrypted profile data MUST NOT be placed in the ledger.
+
+Historical records created before this field existed remain readable, but an
+algorithm-agile verifier MUST NOT treat keys supplied only by a signature
+envelope as trusted historical identity keys. It may use a legacy
+bundle-hash check only for the exact legacy profile that the stored commitment
+covers. An unsupported historical profile MUST remain explicitly
+unsupported rather than being silently accepted or downgraded.
+
+The current generation's public registry is exposed through
+`MajikIDPublicView.signing_key_set`. V1 records may expose a version-1
+registry; V2 records expose the exact version-2 registry. The older fixed
+`signing_key` property remains for V1 compatibility.
