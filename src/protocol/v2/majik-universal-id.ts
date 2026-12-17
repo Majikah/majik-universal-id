@@ -1551,7 +1551,19 @@ export class MajikUniversalIDV2 {
    * Returns the public-safe identity projection without decrypted private information.
    */
   toPublicView(): MajikIDPublicView {
-    return this.#legacy.toPublicView();
+    const legacyView = this.#legacy.toPublicView();
+    if (!this.#artifact) return legacyView;
+
+    const signingKey = this.#artifact.toJSON().signingKey;
+    return {
+      ...legacyView,
+      signing_key_set: {
+        version: 2,
+        fingerprint: signingKey.fingerprint,
+        keysVersion: signingKey.keysVersion,
+        keys: signingKey.keys.map((entry) => ({ ...entry })),
+      },
+    };
   }
 
   /**
@@ -1670,8 +1682,23 @@ export class MajikUniversalIDV2 {
     const result = await next.rotateKey(user, newKey, options);
     const artifact = await MajikUniversalIDV2.#createArtifact(next, newKey, { signatureAlgorithms: this.#activeSignatureAlgorithms() });
     assertArtifactMatchesLegacy(artifact, next);
+    const signingKey = artifact.toJSON().signingKey;
+    if (signingKey.fingerprint !== result.newGeneration.fingerprint) {
+      throw new Error("Rotated MUID V2 key registry does not match the generation fingerprint");
+    }
     this.#replaceState(next, artifact);
-    return result;
+    return {
+      ...result,
+      newGeneration: {
+        ...result.newGeneration,
+        signing_key_set: {
+          version: 2,
+          fingerprint: signingKey.fingerprint,
+          keysVersion: signingKey.keysVersion,
+          keys: signingKey.keys.map((entry) => ({ ...entry })),
+        },
+      },
+    };
   }
 
   /**
@@ -1699,7 +1726,22 @@ export class MajikUniversalIDV2 {
       signV2,
       new Date().toISOString(),
     );
+    const signingKey = artifact.toJSON().signingKey;
+    if (signingKey.fingerprint !== result.newGeneration.fingerprint) {
+      throw new Error("Rotated MUID V2 key registry does not match the generation fingerprint");
+    }
     this.#replaceState(next, artifact);
-    return result;
+    return {
+      ...result,
+      newGeneration: {
+        ...result.newGeneration,
+        signing_key_set: {
+          version: 2,
+          fingerprint: signingKey.fingerprint,
+          keysVersion: signingKey.keysVersion,
+          keys: signingKey.keys.map((entry) => ({ ...entry })),
+        },
+      },
+    };
   }
 }

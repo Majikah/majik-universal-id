@@ -2739,6 +2739,14 @@ export class MajikUniversalID {
       tier: this.tier,
       status: this.status,
       display_name: this.#user_ref.display_name,
+      ...(this.#signing_key_set
+        ? {
+            signing_key_set: {
+              ...this.#signing_key_set,
+              keys: this.#signing_key_set.keys.map((entry) => ({ ...entry })),
+            },
+          }
+        : {}),
       signing_key: {
         fingerprint: this.#signing_key.fingerprint,
         ed_public_key: this.#signing_key.ed_public_key,
