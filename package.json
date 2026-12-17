@@ -2,7 +2,7 @@
   "name": "@majikah/majik-universal-id",
   "type": "module",
   "description": "Protocol V2-first cryptographically anchored identity SDK with algorithm-agile Signature V2 attestations, versioned MUID artifacts, encrypted private information, and V1 compatibility.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
