@@ -90,6 +90,8 @@ retains the protocol of a loaded V1 identity until explicit migration.
 | `decryptPrivate()`, `sharePrivate()` | Decrypt or share encrypted private information |
 | `validate()`, `verifyIdentityAttestationAsync()` | Inspect local consistency and verify the V2 identity attestation |
 
+`toPublicView()` returns the public profile together with the current versioned `signing_key_set` registry for algorithm-agile verification. The legacy `signing_key` projection remains present for V1 clients. `rotateKey()` and `rotateKeyWithSigner()` include the newly attested V2 registry in `newGeneration.signing_key_set`, allowing the server-owned generation ledger to retain historical algorithm-indexed public keys.
+
 The facade also exposes the retained profile, consent, verification, Didit,
 and settings lifecycle methods. On V2 identities, any operation that changes a
 signed claim or key registry must create and verify a replacement attestation.
